@@ -81,8 +81,8 @@ int main() {
         assert(tracker.Observe(7, 0, at(9000), 4) == Decision::Block);
     }
     {
-        // At most one wait a frame; the others go on skipping and take theirs
-        // in the following frames.
+        // At most one wait a second; the others go on skipping and take theirs
+        // later, never one in every frame.
         PendingTracker tracker;
         for (uint64_t key = 1; key <= 3; ++key) assert(tracker.Observe(key, 0, at(0), 1) == Decision::Skip);
         for (long long ms = 1000; ms < 8000; ms += 1000)
@@ -91,9 +91,12 @@ int main() {
         assert(tracker.Observe(1, 0, at(8000), 100) == Decision::Block);
         assert(tracker.Observe(2, 0, at(8000), 100) == Decision::Skip);
         assert(tracker.Observe(3, 0, at(8000), 100) == Decision::Skip);
-        assert(tracker.Observe(2, 0, at(8016), 101) == Decision::Block);
+        assert(tracker.Observe(2, 0, at(8016), 101) == Decision::Skip);
         assert(tracker.Observe(3, 0, at(8016), 101) == Decision::Skip);
-        assert(tracker.Observe(3, 0, at(8032), 102) == Decision::Block);
+        assert(tracker.Observe(2, 0, at(8999), 160) == Decision::Skip);
+        assert(tracker.Observe(2, 0, at(9000), 161) == Decision::Block);
+        assert(tracker.Observe(3, 0, at(9000), 161) == Decision::Skip);
+        assert(tracker.Observe(3, 0, at(10000), 221) == Decision::Block);
     }
     {
         // Off screen (or the app in the background) for a while: the wait

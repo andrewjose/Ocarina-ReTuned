@@ -29,6 +29,8 @@ def apply(root):
          '        NativePicaPreparationCounters Counters;\n'
          '        Retuned::AsyncShaders::Counters Async;\n'
          '        Retuned::AsyncShaders::RawJobCounters RawAsync;\n'
+         '        uint64_t RawFragments = 0, RawFragmentMicroseconds = 0, GraceSameFrame = 0;\n'
+         '        double GraceMilliseconds = 0.0;\n'
          '        uint64_t VulkanPipelines = 0;\n'
          '        uint64_t SkippedAtFrame = 0;\n'
          '    } mRetunedFrameStats;')

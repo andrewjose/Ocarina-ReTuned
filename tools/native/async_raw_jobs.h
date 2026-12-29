@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -42,6 +43,52 @@ struct RawJobCounters {
     // Time the work of adopted and failed jobs took where it ran.
     double Milliseconds = 0.0;
     double MaximumMilliseconds = 0.0;
+};
+
+// A job that finds its work in a cache on disk (every start after the first)
+// is over within a millisecond or two. The render thread waits that long, so
+// such a draw is not left out at all; a real compile costs it no more than
+// kPerFrame in a frame. Only right after a request: a draw that is already
+// being left out is not waited for again.
+class GraceBudget {
+  public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr std::chrono::microseconds kPerFrame{4000};
+    static constexpr std::chrono::microseconds kPerJob{2000};
+
+    // True: done() became true in time. frame: a counter that changes every frame.
+    template <typename Done>
+    bool Wait(uint64_t frame, Done done) {
+        if (!mStarted || frame != mFrame) {
+            mStarted = true;
+            mFrame = frame;
+            mLeft = kPerFrame;
+        }
+        bool finished = done();
+        if (!finished && mLeft > Clock::duration::zero()) {
+            const auto start = Clock::now();
+            const auto limit = std::min<Clock::duration>(mLeft, kPerJob);
+            auto spent = Clock::duration::zero();
+            do {
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
+                finished = done();
+                spent = Clock::now() - start;
+            } while (!finished && spent < limit);
+            mLeft -= spent;
+            Milliseconds += std::chrono::duration<double, std::milli>(spent).count();
+        }
+        if (finished) ++SameFrame;
+        return finished;
+    }
+
+    // Totals: jobs that were over in time, and what waiting cost. Render thread only.
+    uint64_t SameFrame = 0;
+    double Milliseconds = 0.0;
+
+  private:
+    uint64_t mFrame = 0;
+    Clock::duration mLeft{};
+    bool mStarted = false;
 };
 
 template <typename Result, typename Queue>
@@ -81,7 +128,14 @@ class RawJobs {
     // The caller's own attempt failed, or it learned of a failure elsewhere.
     void MarkFailed(uint64_t key) { mFailed.insert(key); }
 
-    // Never waits. Ready moves the result into result.
+    // A job for key exists and is over (Poll would hand it over).
+    [[nodiscard]] bool Done(uint64_t key) const {
+        const auto found = mJobs.find(key);
+        return found != mJobs.end() && found->second.Handle->Done();
+    }
+
+    // Never waits. Ready moves the result into result; so does Failed, for
+    // what the work left there to say why.
     RawJobState Poll(uint64_t key, Result& result) {
         const auto found = mJobs.find(key);
         if (found == mJobs.end()) return RawJobState::None;
@@ -137,8 +191,8 @@ class RawJobs {
         mJobs.erase(found);
         Stats.Milliseconds += job->Milliseconds;
         Stats.MaximumMilliseconds = std::max(Stats.MaximumMilliseconds, job->Milliseconds);
+        if (job->Ran) result = std::move(job->Value);
         if (job->Ran && job->Succeeded) {
-            result = std::move(job->Value);
             ++Stats.Ready;
             return RawJobState::Ready;
         }

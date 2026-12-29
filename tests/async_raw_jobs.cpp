@@ -150,6 +150,33 @@ RawJobState PollUntilSettled(Jobs& jobs, uint64_t key, Object& object) {
 } // namespace
 
 int main() {
+    {
+        // The short wait after a request: a quick job is there in the same
+        // frame; slow ones cost a frame its budget once, not once each.
+        using Clock = std::chrono::steady_clock;
+        GraceBudget grace;
+        assert(grace.Wait(1, [] { return true; }) && grace.SameFrame == 1 && grace.Milliseconds == 0.0);
+        const auto soon = Clock::now() + std::chrono::microseconds(300);
+        assert(grace.Wait(1, [&] { return Clock::now() >= soon; }) && grace.SameFrame == 2);
+        int polls = 0;
+        for (int job = 0; job < 200; ++job) assert(!grace.Wait(2, [&] { ++polls; return false; }));
+        // Every job is looked at once; only the first few are waited for.
+        assert(polls >= 200 && grace.SameFrame == 2);
+        const double spent = grace.Milliseconds;
+        assert(!grace.Wait(2, [] { return false; }) && grace.Milliseconds == spent);
+        assert(!grace.Wait(3, [] { return false; }) && grace.Milliseconds > spent); // a new frame, a new budget
+    }
+    {
+        // A finished job is seen without handing it over; a failed one hands
+        // over what its work left behind.
+        Queue queue(1);
+        RawJobs<int, Queue> jobs;
+        assert(!jobs.Done(1));
+        assert(jobs.Request(queue, 1, [](int& value) { value = 7; return false; }));
+        while (!jobs.Done(1)) std::this_thread::yield();
+        int value = 0;
+        assert(jobs.Poll(1, value) == RawJobState::Failed && value == 7 && jobs.Failed(1) && !jobs.Done(1));
+    }
     const auto dispose = [](Object&) { gDestroyed.fetch_add(1); };
     {
         // Requested once, made on a worker, adopted once.

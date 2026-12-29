@@ -12,6 +12,8 @@ void GfxRenderingAPIVulkan::RetunedFrameStatsTick() {
     if (!stats.Window.Due(now)) return;
     const auto& counters = mNativePicaPreparationCounters;
     const auto count = [](uint64_t value) { return static_cast<unsigned long long>(value); };
+    const uint64_t fragments = mRetunedAsync.Fragments.load(std::memory_order_relaxed);
+    const uint64_t fragmentMicroseconds = mRetunedAsync.FragmentMicroseconds.load(std::memory_order_relaxed);
     if (stats.Window.Frames != 0U) {
         const auto& before = stats.Counters;
         const auto& asyncBefore = stats.Async;
@@ -32,7 +34,8 @@ void GfxRenderingAPIVulkan::RetunedFrameStatsTick() {
             "ineligible_blocks=%llu pending_max_ms=%.0f uber_draws=%llu specialized_draws=%llu coverage_blocks=%llu "
             "raw_vulkan_pipelines=%llu raw_vulkan_blocks=%llu uber_link_ms=%.1f max_uber_link_ms=%.1f "
             "uber_unavailable=%s ineligible_by_reason=%s raw_async_requested=%llu raw_async_ready=%llu "
-            "raw_async_failed=%llu raw_async_ms=%.1f raw_async_max_ms=%.1f\n",
+            "raw_async_failed=%llu raw_async_ms=%.1f raw_async_max_ms=%.1f raw_async_fragments=%llu "
+            "raw_async_fragment_ms=%.1f raw_async_same_frame=%llu raw_async_grace_ms=%.1f\n",
             stats.Window.Seconds(now), count(stats.Window.Frames), stats.Window.AverageMilliseconds(),
             stats.Window.WorstMilliseconds, count(stats.Window.Over50), count(stats.Window.Over100),
             count(stats.Window.Over250), count(stats.Waits.BlockedDraws), stats.Waits.BlockedMilliseconds,
@@ -46,8 +49,14 @@ void GfxRenderingAPIVulkan::RetunedFrameStatsTick() {
             stats.Waits.MaximumUberLinkMilliseconds, unavailable, ineligible,
             count(rawAsync.Requested - rawAsyncBefore.Requested), count(rawAsync.Ready - rawAsyncBefore.Ready),
             count(rawAsync.Failed - rawAsyncBefore.Failed), rawAsync.Milliseconds - rawAsyncBefore.Milliseconds,
-            rawAsync.MaximumMilliseconds);
+            rawAsync.MaximumMilliseconds, count(fragments - stats.RawFragments),
+            static_cast<double>(fragmentMicroseconds - stats.RawFragmentMicroseconds) / 1000.0,
+            count(mRetunedGrace.SameFrame - stats.GraceSameFrame), mRetunedGrace.Milliseconds - stats.GraceMilliseconds);
     }
+    stats.RawFragments = fragments;
+    stats.RawFragmentMicroseconds = fragmentMicroseconds;
+    stats.GraceSameFrame = mRetunedGrace.SameFrame;
+    stats.GraceMilliseconds = mRetunedGrace.Milliseconds;
     // Plain Vulkan pipelines made by preparation threads (time measured there).
     mRetunedRawPipelines.Stats.MaximumMilliseconds = 0.0;
     stats.RawAsync = mRetunedRawPipelines.Stats;

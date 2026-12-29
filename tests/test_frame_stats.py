@@ -35,11 +35,13 @@ class FrameStatsTests(unittest.TestCase):
                       'pending_max_ms', 'uber_draws', 'specialized_draws', 'coverage_blocks',
                       'raw_vulkan_pipelines', 'raw_vulkan_blocks', 'uber_link_ms', 'max_uber_link_ms',
                       'uber_unavailable', 'ineligible_by_reason', 'raw_async_requested', 'raw_async_ready',
-                      'raw_async_failed', 'raw_async_ms', 'raw_async_max_ms'):
+                      'raw_async_failed', 'raw_async_ms', 'raw_async_max_ms', 'raw_async_fragments',
+                      'raw_async_fragment_ms', 'raw_async_same_frame', 'raw_async_grace_ms'):
             self.assertIn(field + '=', line)
         # Appended: a reader of earlier logs finds every field where it was.
         self.assertIn('"uber_unavailable=%s ineligible_by_reason=%s raw_async_requested=%llu raw_async_ready=%llu "\n'
-                      '            "raw_async_failed=%llu raw_async_ms=%.1f raw_async_max_ms=%.1f\\n"', line)
+                      '            "raw_async_failed=%llu raw_async_ms=%.1f raw_async_max_ms=%.1f raw_async_fragments=%llu "\n'
+                      '            "raw_async_fragment_ms=%.1f raw_async_same_frame=%llu raw_async_grace_ms=%.1f\\n"', line)
 
     def test_the_build_line_reports_the_numbers_the_patches_use(self):
         line = (ROOT / 'tools/native/frame_stats.inc').read_text()

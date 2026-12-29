@@ -29,6 +29,8 @@ inline constexpr char kSwitchOffName[] = "retuned_async_shaders.off";
 // A pending draw is skipped for at most this long (while it keeps being
 // submitted); then it waits for its pipeline like before.
 inline constexpr std::chrono::milliseconds kDeadline{8000};
+// At most one such wait in this time.
+inline constexpr std::chrono::milliseconds kBlockSpacing{1000};
 
 struct Switch {
     bool Enabled = false;
@@ -119,11 +121,12 @@ class PendingTracker {
         const auto age = now - entry.First;
         mLongest = std::max(mLongest, age);
         if (age < kDeadline) return Decision::Skip;
-        // One wait a frame: several pipelines past their deadline at once
-        // (a compile queue that stopped) must not add up to one long freeze.
-        if (mBlocked && mBlockFrame == frame) return Decision::Skip;
+        // One wait a second: several pipelines past their deadline at once (a
+        // compile queue that stopped, or a scene with very many materials)
+        // must not add up to one long freeze or to a freeze every frame.
+        if (mBlocked && now - mLastBlock < kBlockSpacing) return Decision::Skip;
         mBlocked = true;
-        mBlockFrame = frame;
+        mLastBlock = now;
         mPending.erase(found);
         return Decision::Block;
     }
@@ -166,7 +169,7 @@ class PendingTracker {
 
     std::unordered_map<uint64_t, Entry> mPending;
     Clock::duration mLongest{};
-    uint64_t mBlockFrame = 0;
+    Clock::time_point mLastBlock{};
     bool mBlocked = false;
 };
 
@@ -244,6 +247,11 @@ struct Runtime {
     // Times the render thread itself prepared a program, created a plain
     // Vulkan pipeline or waited for a background job. Render thread only.
     uint64_t RawBlocks = 0;
+    // Fragment programs compiled (or read from their cache) for plain Vulkan
+    // pipelines on a preparation thread; written there.
+    std::atomic<uint64_t> Fragments{0}, FragmentMicroseconds{0};
+    // The renderer is shutting down: queued work ends without compiling.
+    std::atomic<bool> Stopping{false};
     RenderPathInfo RenderPath;
     PendingTracker Pending;
     Counters Stats;

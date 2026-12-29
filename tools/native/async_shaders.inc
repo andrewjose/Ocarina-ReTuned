@@ -28,6 +28,7 @@ void GfxRenderingAPIVulkan::ConfigureRetunedAsyncShaders(const std::filesystem::
     // created by the jobs below instead of the interop layer's.
     async.RawVulkan = !mNriPicaPipelineBridge.OwnedDrawsEnabled();
     async.RawBlocks = 0;
+    async.Stopping.store(false, std::memory_order_relaxed);
     std::fprintf(stderr, "RETUNED_ASYNC_SHADERS state=%s reason=%s deadline_ms=%lld path=%s\n",
                  choice.Enabled ? "on" : "off", choice.Reason, static_cast<long long>(Async::kDeadline.count()),
                  async.RawVulkan ? "raw_vulkan" : "nri_owned");
@@ -148,15 +149,28 @@ void GfxRenderingAPIVulkan::RetunedCountRawBlock(Retuned::AsyncShaders::Reason r
     ++async.Stats.Ineligible[static_cast<size_t>(reason)];
 }
 
+// Preparation thread: a fragment program for a plain Vulkan pipeline, with
+// its time for the statistics line. Empty while the renderer shuts down.
+std::vector<uint32_t> GfxRenderingAPIVulkan::RetunedCompileRawFragment(std::string_view source) {
+    auto& async = mRetunedAsync;
+    if (async.Stopping.load(std::memory_order_relaxed)) return {};
+    const auto start = std::chrono::steady_clock::now();
+    auto spirv = ResolveNativePicaShaderSpirv(source, Oot3d::PicaAotShaderStage::Fragment, false,
+                                              "native_pica_fallback.frag");
+    async.Fragments.fetch_add(1U, std::memory_order_relaxed);
+    async.FragmentMicroseconds.fetch_add(
+        static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - start).count()), std::memory_order_relaxed);
+    return spirv;
+}
+
 // Preparation thread (or the render thread completing the task): the
 // combined-sampler fragment program a plain Vulkan pipeline needs, resolved
 // exactly as EnsureNativePicaVulkanShaderModules resolves it.
 void GfxRenderingAPIVulkan::RetunedPrepareRawFragment(NativePicaProgramPreparation& preparation) {
     if (!preparation.RetunedRawFragment) return;
     try {
-        preparation.RetunedRawFragmentSpirv = ResolveNativePicaShaderSpirv(
-            preparation.RetunedRawFragmentSource, Oot3d::PicaAotShaderStage::Fragment, false,
-            "native_pica_fallback.frag");
+        preparation.RetunedRawFragmentSpirv = RetunedCompileRawFragment(preparation.RetunedRawFragmentSource);
     } catch (const std::exception& exception) {
         preparation.RetunedRawFragmentFailed = true;
         std::fprintf(stderr, "RETUNED_RAW_ASYNC state=fragment_failed error=\"%s\"\n",
@@ -368,8 +382,8 @@ bool GfxRenderingAPIVulkan::RetunedPollRawPipeline(
 bool GfxRenderingAPIVulkan::RetunedRequestRawPipeline(
     const GfxNativePicaDrawView& draw, NativePicaShaderProgram& shader,
     Renderer3ds::PicaDevicePipelineRecord& record, const Renderer3ds::NriPicaGraphicsPipelineDesc& state,
-    std::vector<VkVertexInputBindingDescription>& bindings, std::vector<VkVertexInputAttributeDescription>& attributes,
-    bool mayWait, bool* pending) {
+    const std::vector<VkVertexInputBindingDescription>& bindings,
+    const std::vector<VkVertexInputAttributeDescription>& attributes, bool mayWait, bool* pending) {
     namespace Async = Retuned::AsyncShaders;
     const auto& async = mRetunedAsync;
     if (!mayWait || !async.Enabled || !async.RawVulkan || !mPreparationQueue) return false;
@@ -396,8 +410,7 @@ bool GfxRenderingAPIVulkan::RetunedRequestRawPipeline(
                 if (!mRetunedRawFragments.Request(*mPreparationQueue, program,
                         [this, source = std::string(draw.FragmentShaderSource)](std::vector<uint32_t>& output) {
                             try {
-                                output = ResolveNativePicaShaderSpirv(
-                                    source, Oot3d::PicaAotShaderStage::Fragment, false, "native_pica_fallback.frag");
+                                output = RetunedCompileRawFragment(source);
                             } catch (const std::exception& exception) {
                                 std::fprintf(stderr, "RETUNED_RAW_ASYNC state=fragment_failed error=\"%s\"\n",
                                              Retuned::AsyncShaders::QuotedLogText(exception.what(), 200).c_str());
@@ -407,6 +420,8 @@ bool GfxRenderingAPIVulkan::RetunedRequestRawPipeline(
                         }))
                     return false;
                 compiled = Async::RawJobState::Pending;
+                if (mRetunedGrace.Wait(mFrameCounter, [&] { return mRetunedRawFragments.Done(program); }))
+                    compiled = mRetunedRawFragments.Poll(program, spirv);
             }
             if (compiled == Async::RawJobState::Pending) {
                 *pending = true;
@@ -419,7 +434,7 @@ bool GfxRenderingAPIVulkan::RetunedRequestRawPipeline(
         EnsureNativePicaVulkanShaderModules(draw, shader);
     }
     const auto description = std::make_shared<const RetunedRawPipelineDescription>(
-        RetunedDescribeRawPipeline(draw, shader, state, std::move(bindings), std::move(attributes)));
+        RetunedDescribeRawPipeline(draw, shader, state, bindings, attributes));
     const VkDevice device = mDevice;
     // Cannot refuse: this record has not failed (checked above).
     (void)mRetunedRawPipelines.Request(*mPreparationQueue, key,
@@ -427,8 +442,25 @@ bool GfxRenderingAPIVulkan::RetunedRequestRawPipeline(
             result.Code = RetunedCreateRawPipeline(device, *description, result.Pipeline);
             return result.Code == VK_SUCCESS && result.Pipeline != VK_NULL_HANDLE;
         });
+    // From a warm cache it is there at once: draw it now. (If it failed, the
+    // caller goes on to create it, with bindings and attributes untouched.)
+    if (mRetunedGrace.Wait(mFrameCounter, [&] { return mRetunedRawPipelines.Done(key); }))
+        return RetunedPollRawPipeline(record, mayWait, pending);
     *pending = true;
     return true;
+}
+
+// Render thread, right after a program was handed to a preparation thread
+// for a draw that may be left out: it may come from the shader cache at once.
+void GfxRenderingAPIVulkan::RetunedGraceForProgram(const Renderer3ds::PicaPreparationTask& task) {
+    (void)mRetunedGrace.Wait(mFrameCounter, [&] { return task.Done(); });
+}
+
+// First step of the shutdown: nothing more is compiled for draws that will
+// never come. Work under way is waited for.
+void GfxRenderingAPIVulkan::RetunedStopRawAsync() {
+    mRetunedAsync.Stopping.store(true, std::memory_order_relaxed);
+    RetunedResetRawAsync(true);
 }
 
 // Render thread, before anything a job reads (shader modules, the pipeline

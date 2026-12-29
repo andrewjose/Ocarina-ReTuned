@@ -73,6 +73,7 @@ def apply(root):
          '    [[nodiscard]] Retuned::AsyncShaders::Reason RetunedRawDrawReason(\n'
          '        const GfxNativePicaDrawView& draw, bool nativeMemoryOnly) const;\n'
          '    void RetunedCountRawBlock(Retuned::AsyncShaders::Reason reason, uint64_t blocksBefore);\n'
+         '    std::vector<uint32_t> RetunedCompileRawFragment(std::string_view source);\n'
          '    void RetunedPrepareRawFragment(NativePicaProgramPreparation& preparation);\n'
          '    void RetunedAdoptRawFragment(NativePicaShaderProgram& shader, NativePicaProgramPreparation& preparation);\n'
          '    std::vector<uint32_t> RetunedTakeRawFragment(\n'
@@ -88,9 +89,12 @@ def apply(root):
          '    bool RetunedRequestRawPipeline(\n'
          '        const GfxNativePicaDrawView& draw, NativePicaShaderProgram& shader,\n'
          '        Renderer3ds::PicaDevicePipelineRecord& record, const Renderer3ds::NriPicaGraphicsPipelineDesc& state,\n'
-         '        std::vector<VkVertexInputBindingDescription>& bindings,\n'
-         '        std::vector<VkVertexInputAttributeDescription>& attributes, bool mayWait, bool* pending);\n'
+         '        const std::vector<VkVertexInputBindingDescription>& bindings,\n'
+         '        const std::vector<VkVertexInputAttributeDescription>& attributes, bool mayWait, bool* pending);\n'
+         '    void RetunedGraceForProgram(const Renderer3ds::PicaPreparationTask& task);\n'
+         '    void RetunedStopRawAsync();\n'
          '    void RetunedResetRawAsync(bool programs);\n'
+         '    Retuned::AsyncShaders::GraceBudget mRetunedGrace;\n'
          '    // Keys: pipeline record ids; program nodes of the shader caches.\n'
          '    Retuned::AsyncShaders::RawJobs<RetunedRawPipelineResult, Renderer3ds::PicaPreparationQueue>\n'
          '        mRetunedRawPipelines;\n'
@@ -240,6 +244,10 @@ def apply(root):
          '                    ++mRetunedAsync.RawBlocks;\n'
          '                } else if (mPreparationQueue) {\n')
     edit(draw,
+         '                    ++mNativePicaPreparationCounters.ProgramTasks;\n',
+         '                    ++mNativePicaPreparationCounters.ProgramTasks;\n'
+         '                    if (retunedRawBackground) RetunedGraceForProgram(*preparation->Task);\n')
+    edit(draw,
          '                shaderVariant.AppliedFeatures, true, false, false,\n'
          '                backgroundAcquisition, &specializedPending);\n',
          '                shaderVariant.AppliedFeatures, true, false, false,\n'
@@ -317,6 +325,11 @@ def apply(root):
          'void GfxRenderingAPIVulkan::DestroyNativePicaShaderResources() {\n'
          '    EndNativePicaRenderPass();\n'
          '    RetunedResetRawAsync(true);\n')
+    # Leaving must not take the time of every compile still queued.
+    edit(source + 'gfx_vulkan_lifecycle.cpp',
+         '        // Preparation still running finishes first: what it creates belongs\n',
+         '        RetunedStopRawAsync();\n'
+         '        // Preparation still running finishes first: what it creates belongs\n')
     # What the device offers, for the RETUNED_RENDER_PATH line.
     edit(source + 'gfx_vulkan_device.cpp',
          '        unsigned(driverProperties.driverID), libraryPolicy.Reason);\n',
