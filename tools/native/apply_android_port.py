@@ -29,6 +29,8 @@ def apply(root):
     apply_clock(root)
     from apply_android_driver import apply as apply_driver
     apply_driver(root)
+    from apply_big_cores import apply as apply_big_cores
+    apply_big_cores(root)
     window=root/'runtime/three_ds_recomp/src/fast/backends/gfx_sdl2.cpp'
     def mobile_window(before,after):
         value=window.read_text()
