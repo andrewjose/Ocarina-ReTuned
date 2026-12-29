@@ -1,0 +1,43 @@
+name: Sign APK
+on:
+  workflow_dispatch:
+    inputs:
+      app_run:
+        description: "Run id of the Android native app workflow"
+        required: true
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download unsigned APK
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Ocarina-ReTuned-Native-Android-APK-*
+          path: in
+          merge-multiple: true
+          run-id: ${{ inputs.app_run }}
+          github-token: ${{ github.token }}
+      - name: Sign
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "$KS_B64" | base64 -d > ks.jks
+          APK=$(ls in/*.apk | head -1)
+          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+          "$BT/apksigner" sign --ks ks.jks --ks-key-alias "$KS_ALIAS" \
+            --ks-pass env:KS_PASS --out Ocarina-ReTuned-stutterfix-signed.apk aligned.apk
+          "$BT/apksigner" verify --print-certs Ocarina-ReTuned-stutterfix-signed.apk
+          sha256sum Ocarina-ReTuned-stutterfix-signed.apk
+          rm -f ks.jks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ocarina-ReTuned-stutterfix-signed
+          path: Ocarina-ReTuned-stutterfix-signed.apk
