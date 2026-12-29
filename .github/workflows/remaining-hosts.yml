@@ -166,7 +166,7 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   game-patch:
-    if: github.repository == 'OTPR26/Ocarina-ReTuned' && inputs.platform == 'game-patch'
+    if: inputs.platform == 'game-patch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:

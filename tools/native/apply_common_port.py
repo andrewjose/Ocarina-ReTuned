@@ -8,13 +8,18 @@ from apply_nri_lifetime import apply as apply_nri_lifetime
 from apply_spirv_embedding import apply as apply_spirv_embedding
 from apply_runtime_safety import apply as apply_runtime_safety
 from apply_vulkan_texture_upload import apply as apply_vulkan_texture_upload
+from apply_pipeline_cache_checkpoint import apply as apply_pipeline_cache_checkpoint
+from apply_vertex_family import apply as apply_vertex_family
 
 
 def apply(root):
     apply_runtime_safety(root)
     apply_vulkan_texture_upload(root)
+    apply_pipeline_cache_checkpoint(root)
     apply_nri_lifetime(root)
     apply_spirv_embedding(root)
+    # Before the neutral shaders: they keep their empty-family guard only without it.
+    apply_vertex_family(root)
     apply_neutral_shaders(root)
     apply_hd_font_sampling(root)
     apply_font_choices(root)

@@ -1,6 +1,9 @@
 """Quiesce rendering before mobile operating systems revoke GPU access."""
 from pathlib import Path
 from apply_native_port import edit
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'native'))
+from apply_pipeline_cache_checkpoint import hook_background
 
 def apply(engine):
  root=Path(engine);runtime=root/'tools/oot3d/native_game_runtime';base=root/'runtime/three_ds_recomp'
@@ -41,3 +44,5 @@ def apply(engine):
     return true;
   }''')
  edit(frame,'  const auto requestedPresentationPolicy =','  if(mobileLifecycle && !mobileLifecycle->Active())return true;\n  const auto requestedPresentationPolicy =')
+ # Persist the pipeline caches whenever the app is sent to the background.
+ hook_background(root)

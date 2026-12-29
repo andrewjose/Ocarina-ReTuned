@@ -16,6 +16,15 @@ def apply_startup_preparation(root):
       !Oot3dNativeGame::NativePicaVertexProgramFamily().empty() &&
       (launch.PicaParametricTev || alwaysAvailablePrograms)) {'''
     text = source.read_text()
+    backend = Path(root) / 'runtime/three_ds_recomp/src/fast/backends/gfx_vulkan.cpp'
+    if backend.is_file() and 'mRetunedVertexFamily' in backend.read_text():
+        # apply_vertex_family.py: the renderer substitutes the family it learned
+        # on this device, and prepares nothing while it has none.
+        if after in text:
+            source.write_text(text.replace(after, before))
+        elif text.count(before) != 1:
+            raise ValueError('Native shader startup preparation context changed')
+        return
     if after in text:
         return
     if text.count(before) != 1:
