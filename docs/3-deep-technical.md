@@ -4,7 +4,7 @@ Level 3 of 3, for graphics developers and reverse engineers. Other levels: [1-ov
 
 Sourcing: for st1 and st2 (sections 1 to 9a), every address, line reference and number is taken from `REPORT.md`, `RESUME.md` or the patches in the study folder on Andrew's PC (`E:\Projects\Ocarina ReTuned Stutter Study\`). Line references there are the report's, against the pinned commits below, and were not re-verified against the upstream trees. Section 9b (st3) is written from this repository's sources and commit messages; its engine line numbers are omitted because the edits are anchored on text, not on lines.
 
-**Status.** st1 was run once on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, stutter remained, no preparation noticed, possibly new audio crackle; **no log exists**. st2 was never run. **st3 (this branch, section 9b) was built and signed by CI on 2026-12-29 and has not been run on a device.** See "Verified / not verified".
+**Status.** st1 was run once on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, stutter remained, no preparation noticed, possibly new audio crackle; **no log exists**. st2 was never run. **st3 (this branch, section 9b) was built and signed by CI on 2026-12-29 and has not been run on a device.** See "Verified / not verified". **st4 (section 9c) is source only: not built, not run.**
 
 ## 0. Identity
 
@@ -325,6 +325,98 @@ st1 changed no audio code. If the crackle is new, candidates are CPU contention 
 - **Fast cores** (`android/big_cores.h`). `SelectFastCpus`: every CPU whose `cpuinfo_max_freq` is above the slowest cluster's; nothing if uniform, unknown, fewer than two, or equal to what the process may use anyway. `PinCurrentThread("render", -4)` at the top of the render worker loop and `("game", 0)` on the game thread's first frame. A nice-10 keeper thread sweeps `/proc/self/task` every 2 s: registered threads are put back on the fast mask (Android rewrites masks on foreground/background changes), and any other thread carrying exactly the fast mask (it inherited it from its creator) is returned to the original mask and nice value.
 - **-O2 title code** (`android/rom_preparation.py`). Marker `retuned_title_o2.on` in the app's files folder (beside `native-launch.json`), or `RETUNED_TITLE_O2=1`: the on-device compile of the 65 translated units uses `-O2 -mtune=cortex-a76` in place of `-O1`, with a 1.5 GiB per-compiler memory budget (fewer in parallel). The flags are part of the object-cache identity, so the change takes effect only when game setup is run again, which recompiles everything; a failed rebuild leaves the game unable to start until setup succeeds. Default flags and identity are unchanged, so existing objects are reused.
 - **Engine build**: `-mtune=cortex-a76` in the Android host's C and C++ flags (scheduling only, no `-march`/`-mcpu`). This is a workflow change, so it exists only in a fresh host build.
+
+## 9c. st4: async mode without owned draws (the plain Vulkan path)
+
+**Not built by CI and not run on a device when this was written.** Written from this repository's sources; what was checked is listed at the end of the section.
+
+### 9c.0 Why
+
+A field log of st3 on the target device (Snapdragon 865, TurnipZ) was reported as `RETUNED_ASYNC_SHADERS state=off reason=no_owned_draws`; the log itself is not in this repository. That reason means `mNriPicaPipelineBridge.OwnedDrawsEnabled()` was false: no draw is bound through the NRI bridge, so every pipeline is created by `vkCreateGraphicsPipelines` at the end of `GetOrCreateNativePicaPipeline` (`gfx_vulkan_pica_pipelines.cpp`), on the render thread, and `gfx_vulkan_lifecycle.cpp` downgrades the mode to `complete`. Per new material that path did three things on the render thread: wait for the vertex SPIR-V task it had just queued to a nice-8 thread (`AdoptNativePicaProgram(.., true)`), compile the combined-sampler fragment program (`EnsureNativePicaVulkanShaderModules`), and create the pipeline. st3's async mode covered none of it. Why the NRI path is unavailable on that device is unknown; 9c.5 adds the line that will say.
+
+### 9c.1 What changes
+
+`ConfigureRetunedAsyncShaders` no longer turns the mode off for want of owned draws. It sets `Runtime::RawVulkan = !OwnedDrawsEnabled()`; `reason=no_owned_draws` no longer exists. With `RawVulkan` set and the mode on:
+
+1. **Eligibility is decided before the program is looked up.** `SubmitPicaDraw` calls `RetunedRawDrawReason(draw, nativeMemoryOnly)`: `Classify` of the same `DrawFacts` as in 9b.1 (now built by `RetunedDrawFacts`) with `Pending` set. `retunedRawBackground` is true for `Reason::Eligible` only.
+2. **A draw that may not be left out never goes through a preparation thread.** On a program-cache miss its `PrepareNativePicaProgram` runs on the render thread (no task), so `AdoptNativePicaProgram(.., false)` adopts at once and the first `GetOrCreateNativePicaPipeline` call creates the pipeline in place. This is the st3 work without the hand-over to a nice-8 thread.
+3. **A draw that may be left out prepares everything in the background.** Its program task also resolves the combined-sampler fragment SPIR-V (`NativePicaProgramPreparation::RetunedRawFragment`, an owned copy of the source; `RetunedPrepareRawFragment` calls `ResolveNativePicaShaderSpirv(source, Fragment, false, "native_pica_fallback.frag")`, the call `EnsureNativePicaVulkanShaderModules` made). `AdoptNativePicaProgram` moves the result into `NativePicaShaderProgram::RetunedRawFragmentSpirv`; `EnsureNativePicaVulkanShaderModules` consumes it through `RetunedTakeRawFragment` (moved out, so it is freed once the modules exist). The pipeline is then requested with the new trailing argument `retunedRawBackground` of `GetOrCreateNativePicaPipeline`: `RetunedRequestRawPipeline` creates the two shader modules (two `vkCreateShaderModule` calls, no compile), copies everything the create info reads into a `RetunedRawPipelineDescription` and submits a job; the call returns with `*pending = true` and the draw is left out through the unchanged `RetunedSkipPendingDraw` (same deadline, same one block per frame, same preparation-screen rule).
+4. **A program whose fragment program nobody compiled** (made for a draw that could not be left out and that did not get as far as its modules, or one that needed no preparation task) gets a second, fragment-only job when a draw that may be left out first needs its pipeline (`mRetunedRawFragments`, keyed by the program's node address).
+5. **The outline coverage pipeline** is requested in the background together with the main pipeline (both while the main one is pending and once it is ready), only for a draw that may be left out. For any other draw on this path it is created where upstream creates it (after the uploads), so its time stays in `coverage_blocks`.
+
+`retunedRawBackground` has an effect only together with `Background` acquisition, a `pending` pointer and `requireVulkan == false` (`retunedMayWait`); every other caller (the blocking completion, the coverage acquisition after the uploads, the bind with `requireVulkan`, prewarm) gets a finished pipeline as before.
+
+**One creation function.** `RetunedCreateRawPipeline(VkDevice, const RetunedRawPipelineDescription&, VkPipeline&)` is static and is the only `vkCreateGraphicsPipelines(native PICA)` call left: the render thread's synchronous path builds the same description and calls it. The upstream block it replaces (from `const VkPipelineShaderStageCreateInfo stages[]` to the end of the function) is removed by `replace_block`, which checks the removed text by SHA-256 (`RAW_CREATION_SHA256`), so an upstream change there stops the script instead of being dropped. The description owns: vectors of bindings and attributes, a copy of the resolved state (its four span members cleared), topology, both module handles, the pipeline layout, the render pass (canonical or instrumented, chosen on the render thread; null with dynamic rendering), the dynamic-rendering flag, the depth format and `mPipelineCache`. Stage infos, the dynamic-state array and the `VkPipelineRenderingCreateInfoKHR` are locals of the function; the blend attachments and colour formats point into the description, which the job holds through a `shared_ptr` for its whole run.
+
+**Interaction with the ReFramed renderer port.** `tools/reframed/apply_renderer_port.py` runs after the common port in every workflow and anchors on the line `    EnsureNativePicaVulkanShaderModules(draw, shader);` to put its vertex-format check in front of it. That line is therefore left standing alone: the request is inserted above it (anchored on the `Libraries` return) and the creation block is replaced below it. Because that check now comes after the request, `RetunedRequestRawPipeline` checks the attribute formats itself and declines (the caller then throws as before).
+
+### 9c.2 Jobs (`async_raw_jobs.h`, installed as `fast/renderer3ds/retuned_async_raw_jobs.h`)
+
+`Retuned::AsyncShaders::RawJobs<Result, Queue>`: one job per 64-bit key, render thread only. `Request` (no second job for a key; refused for a key that failed), `Poll` (never waits; `None`, `Pending`, `Ready` with the result moved out, `Failed`), `Complete` (uses the queue's `Complete`: runs a task no worker started on the calling thread, otherwise waits), `MarkFailed`, `Reset`. The work is `bool(Result&)`, owns what it reads, and its run time is measured where it runs. A failed job is remembered and never requested again.
+
+Two instances: `mRetunedRawPipelines` (key: pipeline record id; result: `VkPipeline` and `VkResult`) and `mRetunedRawFragments` (key: program node address; result: SPIR-V words). No thread is added: the jobs are tasks of the existing `PicaPreparationQueue` (two threads at nice 8 on an eight-core device).
+
+In `GetOrCreateNativePicaPipeline`, after the record is found not ready, `RetunedPollRawPipeline`: job pending and the caller may wait: `*pending`; job pending and the caller may not (a draw that cannot be left out, blocking acquisition, `requireVulkan`, the deadline block): `Complete`, then adopt; ready: `record.Vulkan` is set and `mNativePicaVulkanPipelineCreations` counted; failed: one `RETUNED_RAW_ASYNC state=pipeline_failed pipeline= result=` line, and the call goes on to the synchronous creation, which throws through `CheckNativeVk` as it always did. So a draw that cannot be left out never creates a second pipeline for a record a job is creating, and none uses a half-made one.
+
+**Failures.** Pipeline: above; later calls for that record go straight to the synchronous path. Fragment compile (in the program task or in a fragment job): `RETUNED_RAW_ASYNC state=fragment_failed error="..."`, the program is marked failed in `mRetunedRawFragments`, and from then on `RetunedRequestRawPipeline` declines for it, so the draw compiles on the render thread and reports the error exactly as before (every frame it is submitted, as upstream does). A program whose vertex SPIR-V is empty (its compile failed) is declined the same way. No background work is repeated for a failed key and no draw stays skipped: a declined request is a synchronous attempt in the same call.
+
+### 9c.3 Lifetimes
+
+`RetunedResetRawAsync(programs)`: `Reset` of the pipeline jobs (and of the fragment jobs when `programs`), then `PendingTracker::Clear()`. `Reset` sets every job's cancel flag, then `Complete`s each task: a cancelled task still queued returns at once without running its work, a running one is waited for; every finished pipeline nobody adopted is destroyed with `vkDestroyPipeline`. After it returns no preparation thread holds a module, layout, render pass or cache handle through a job. The failed sets are cleared with the keys.
+
+| Destroy site | What goes | How it is safe |
+|---|---|---|
+| `DestroyNativePicaPipelines` (`gfx_vulkan_resources.cpp`) | every `record.Vulkan`, the pipeline map | first statement is `RetunedResetRawAsync(false)`: no job left for any record, unadopted pipelines destroyed, pending keys cleared |
+| `ClearShaderCache` (`gfx_vulkan.cpp`) | native PICA pipelines via `DestroyGraphicsPipelines`; the Fast3D shader modules (`mShaders`, not PICA programs) | the row above; no job reads `mShaders` |
+| MSAA change (`ApplyNativePicaSampleCount`, `gfx_vulkan_pica.cpp`) | pipelines, then both native PICA render passes, which are recreated | `DestroyNativePicaPipelines` runs before the render passes are destroyed, so the reset has drained every job that holds one. PICA programs and their modules survive; fragment jobs (no device object) continue |
+| `DestroyNativePicaShaderResources` (`gfx_vulkan_pica.cpp`; called only from `Shutdown`) | every PICA program's modules, the three program maps, `mNativePicaPipelineLayout`, both render passes | `RetunedResetRawAsync(true)` right after `EndNativePicaRenderPass()`: pipeline and fragment jobs gone before the first module is destroyed; program-address keys end here |
+| `Shutdown` (`gfx_vulkan_lifecycle.cpp`) | the above, then `mPipelineCache`, then the device | upstream drains the preparation queue twice before (`Drain` runs queued jobs, so their pipelines reach the cache that is stored); then the two rows above; `vkDestroyPipelineCache` comes after both |
+| `ConfigureNativePicaAotShaders` (`gfx_vulkan_shaders.cpp`) | clears the AOT pack and inventories a resolve reads | called from `Init` before the device is created; it drains the queue itself, and after a `Shutdown` no job exists |
+| `EnsureNativePicaVulkanShaderModules` / prewarm error paths | a module created in that call and not yet stored in a program | never visible to a job |
+| swapchain recreation, backgrounding (`WaitForIdle`) | presentation pipelines and framebuffers only | nothing a job reads; `vkGetPipelineCacheData` on the checkpoint thread and pipeline creation with the same cache need no external synchronisation (the cache is created without `EXTERNALLY_SYNCHRONIZED`) |
+
+There is no device-loss path in the renderer and no place that destroys a single program or a single pipeline record. Program nodes live in `std::map`s, so their addresses are stable until `DestroyNativePicaShaderResources`.
+
+A reset at a settings change can wait for at most the jobs under way on the queue's threads (queued ones are dropped).
+
+**`ResolveNativePicaShaderSpirv` on a preparation thread for the `Fragment` stage.** Read, not run: the header declares it thread-safe and upstream already calls it there for `Vertex` and `NriFragment`. For `Fragment` the code path is the same as for `NriFragment` except the `separateSamplers` argument of `FindPicaBuiltInFragmentSpirv` (a search of three tables built once behind function-local statics). It touches `mNativeFragmentArtifactHits`, `mPicaAotShaderHits`, `mPicaAotShaderMisses` (atomics), the two logged-identity sets (under `mPicaAotShaderLogMutex`), `mPicaAotShaderPack` (read only after `Init`), `mPicaAotShaderStrict` and the inventory's `Enabled()` (read only), and `mCompiledShaderCache.Resolve` (documented for preparation threads in `spirv_cache.h`). The render thread never compiles a source a job is compiling: it completes the job instead.
+
+### 9c.4 Statistics and log lines
+
+- `RETUNED_ASYNC_SHADERS state= reason= deadline_ms= path=raw_vulkan|nri_owned` (one field appended).
+- `RETUNED_BUILD st4 ... async=off|on:raw_vulkan|on:nri_owned ...`. `StartupDiagnostics.java` keeps lines by prefix and does not parse the field.
+- `RETUNED_FRAME_STATS`: all fields and their order as in 9b.4, then `raw_async_requested= raw_async_ready= raw_async_failed= raw_async_ms= raw_async_max_ms=`: pipeline jobs requested, adopted and failed in the interval, and the sum and maximum of their creation time measured on the thread that ran them (fragment jobs are not in these numbers).
+- `raw_vulkan_blocks` and its share of `blocked_draws`/`blocked_ms` now come from `Runtime::RawBlocks`, a counter the render thread increments when it prepares a program in place, compiles a fragment program, creates a plain Vulkan pipeline or waits for a job. It is compared across the draw's first pipeline request; the block's time is that call plus the in-place program preparation before it. Adopting a job's pipeline does not move it (st3 inferred a block from `mNativePicaVulkanPipelineCreations`, which an adoption also moves). `raw_vulkan_pipelines` still counts every plain Vulkan pipeline, adopted ones included.
+- `ineligible_blocks` / `ineligible_by_reason`: on this path also counted when such a block happened for a draw that may not be left out (`RetunedCountRawBlock`), with the reason of the early classification, so the slots keep saying which kind of draw still waits.
+- `RETUNED_RAW_ASYNC state=fragment_failed|pipeline_failed ...`: only on failure.
+
+### 9c.5 `RETUNED_RENDER_PATH`
+
+Once, to stderr, right after `RETUNED_ASYNC_SHADERS`, on every platform:
+
+`RETUNED_RENDER_PATH path=raw_vulkan|nri_owned api=1.x.y driver_id=N driver="..." info="..." sync2=e/f/n dynamic_rendering=e/f/n gpl=s/r/n nri=available|unavailable bridge=available|unavailable nri_reason="..." bridge_reason="..."`
+
+`e/f/n`: extension offered, feature offered, enabled on the device (0 or 1). `gpl`: pipeline libraries supported, requested, enabled. `driver_id`, `driver`, `info` are `VkPhysicalDeviceDriverProperties` (empty if the driver does not fill them). `nri_reason` is `NriInteropContext::UnavailableReason()`; `bridge_reason` is the bridge's, or `disabled by environment`, or, when the bridge is available but owned draws are not, `owned draws disabled by environment` (`OOT3D_GRAPHICS_NRI_PICA_DRAWS=0`) or `owned draws unavailable` (in the bridge: a descriptor pool could not be added). `bridge=` is an addition to the agreed field list. Texts are cut (48, 64, 160, 160 characters) and cannot end the quotes or the line (`QuotedLogText`); the values are captured in `CreateLogicalDevice` (`Runtime::RenderPath`) and formatted by `FormatRenderPath` in `async_shaders.h`.
+
+### 9c.6 What still compiles or creates on the render thread on this path
+
+| Where | When | Why it stays |
+|---|---|---|
+| Program preparation in place (vertex SPIR-V; the NRI fragment variant too when the bridge is `Available()` without owned draws) | program-cache miss of a draw that may not be left out | such a draw must be drawn this frame; before, it waited for a nice-8 thread doing the same work |
+| `ResolveNativePicaShaderSpirv(.., Fragment, ..)` in `RetunedTakeRawFragment` | first pipeline of a program for a draw that may not be left out, when no job compiled or is compiling it | same |
+| `vkCreateShaderModule` x2 | once per program | no compile; kept on the render thread so module ownership stays single-threaded |
+| `RetunedCreateRawPipeline` synchronously | a pipeline for a draw that may not be left out; blocking acquisition; `requireVulkan`; after a job failure; vertex format unsupported | must be drawn now, or reports the error as before |
+| `Complete` of a job | a draw that may not be left out needs what a job is making; the 8 s deadline (one per frame) | never a second object for the same key |
+| Outline coverage pipeline at its upstream site | draws that may not be left out | as before; counted in `coverage_blocks` |
+| Everything else of section 10 (textures, pass pipelines) | | untouched |
+
+The vertex family stays off on this path (it needs pipeline libraries and owned draws); its reason is logged as before.
+
+### 9c.7 Checked / not checked (st4)
+
+Checked on a development machine: `tests/async_raw_jobs.cpp` (real threads: one job per key; a draw that may be left out followed by one that may not on the same key, with the job running and with it queued; failure once, by return value and by a thrown error; reset with jobs running, queued and finished-unadopted; cancel while queued; the deadline block completing a job; 400 jobs over two workers; the `RETUNED_RENDER_PATH` formatting), with `-Wall -Wextra -Werror`, under ASan+UBSan and under TSan; `tests/async_shaders.cpp` and `tests/frame_stats.cpp` unchanged and passing; the Python suite; double application of the scripts to TriAevum `17218b0` (no file changes on the second run that st3's scripts do not already change); the differential syntax check of 9b's file list plus `gfx_vulkan_pica_pipelines.cpp`, `gfx_vulkan_resources.cpp` and `gfx_vulkan_pica.cpp` against the st3 tree, with and without `-D__ANDROID__`.
+
+Not checked: a compile and link of the engine; anything on a GPU; that `vkCreateGraphicsPipelines` from two threads with one cache behaves on TurnipZ (the specification allows it); the picture (pop-in) and the frame times; the time `vkCreateShaderModule` takes on that driver; `Reset` under a real settings change.
 
 ## 10. Remaining hitches after B2 (report section B2.4)
 

@@ -34,13 +34,18 @@ class FrameStatsTests(unittest.TestCase):
                       'blocked_ms', 'max_blocked_ms', 'skipped_draws', 'deadline_blocks', 'ineligible_blocks',
                       'pending_max_ms', 'uber_draws', 'specialized_draws', 'coverage_blocks',
                       'raw_vulkan_pipelines', 'raw_vulkan_blocks', 'uber_link_ms', 'max_uber_link_ms',
-                      'uber_unavailable'):
+                      'uber_unavailable', 'ineligible_by_reason', 'raw_async_requested', 'raw_async_ready',
+                      'raw_async_failed', 'raw_async_ms', 'raw_async_max_ms'):
             self.assertIn(field + '=', line)
+        # Appended: a reader of earlier logs finds every field where it was.
+        self.assertIn('"uber_unavailable=%s ineligible_by_reason=%s raw_async_requested=%llu raw_async_ready=%llu "\n'
+                      '            "raw_async_failed=%llu raw_async_ms=%.1f raw_async_max_ms=%.1f\\n"', line)
 
     def test_the_build_line_reports_the_numbers_the_patches_use(self):
         line = (ROOT / 'tools/native/frame_stats.inc').read_text()
         self.assertIn('"RETUNED_BUILD %s worker_nice=%d checkpoint_s=%lld async=%s family=%s threads=%s', line)
-        self.assertIn('kBuildLabel[] = "st3"', (ROOT / 'tools/native/frame_stats.h').read_text())
+        self.assertIn('kBuildLabel[] = "st4"', (ROOT / 'tools/native/frame_stats.h').read_text())
+        self.assertIn('"on:raw_vulkan" : "on:nri_owned"', line)
         schedule = (ROOT / 'tools/native/pipeline_cache_schedule.h').read_text()
         nice = [l.split('=')[1].strip(' ;') for l in schedule.splitlines() if 'kBackgroundWorkerNice =' in l]
         self.assertEqual(len(nice), 1)

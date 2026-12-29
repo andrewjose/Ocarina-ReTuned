@@ -77,8 +77,9 @@ struct ShaderWaits {
     void UberLink(double milliseconds) noexcept {
         MaximumUberLinkMilliseconds = std::max(MaximumUberLinkMilliseconds, milliseconds);
     }
-    // A background request that ended in the compiling Vulkan fallback
-    // instead: that pipeline was created on the render thread, in this call.
+    // A draw whose plain Vulkan pipeline (or its program) the render thread
+    // made itself, or waited for, instead of finding it ready or leaving the
+    // draw out. A pipeline adopted from a preparation thread is not one.
     void RawVulkan(double milliseconds) noexcept {
         ++RawVulkanBlocks;
         Blocked(milliseconds);
@@ -93,7 +94,7 @@ struct ShaderWaits {
 };
 
 // The fixed settings of this test build, for the one RETUNED_BUILD line.
-inline constexpr char kBuildLabel[] = "st3";
+inline constexpr char kBuildLabel[] = "st4";
 
 // Reports the audio output's underrun counter at most every ten seconds, and
 // only when it moved.

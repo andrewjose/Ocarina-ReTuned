@@ -24,12 +24,15 @@ void GfxRenderingAPIVulkan::RetunedFrameStatsTick() {
         for (size_t index = 0; index < async.Ineligible.size() && at < sizeof(ineligible); ++index)
             at += static_cast<size_t>(std::snprintf(ineligible + at, sizeof(ineligible) - at, "%s%llu", index ? "/" : "",
                 count(async.Ineligible[index] - asyncBefore.Ineligible[index])));
+        const auto& rawAsync = mRetunedRawPipelines.Stats;
+        const auto& rawAsyncBefore = stats.RawAsync;
         std::fprintf(stderr,
             "RETUNED_FRAME_STATS seconds=%.1f frames=%llu avg_ms=%.2f worst_ms=%.1f over50=%llu over100=%llu over250=%llu "
             "blocked_draws=%llu blocked_ms=%.1f max_blocked_ms=%.1f skipped_draws=%llu deadline_blocks=%llu "
             "ineligible_blocks=%llu pending_max_ms=%.0f uber_draws=%llu specialized_draws=%llu coverage_blocks=%llu "
             "raw_vulkan_pipelines=%llu raw_vulkan_blocks=%llu uber_link_ms=%.1f max_uber_link_ms=%.1f "
-            "uber_unavailable=%s ineligible_by_reason=%s\n",
+            "uber_unavailable=%s ineligible_by_reason=%s raw_async_requested=%llu raw_async_ready=%llu "
+            "raw_async_failed=%llu raw_async_ms=%.1f raw_async_max_ms=%.1f\n",
             stats.Window.Seconds(now), count(stats.Window.Frames), stats.Window.AverageMilliseconds(),
             stats.Window.WorstMilliseconds, count(stats.Window.Over50), count(stats.Window.Over100),
             count(stats.Window.Over250), count(stats.Waits.BlockedDraws), stats.Waits.BlockedMilliseconds,
@@ -40,8 +43,14 @@ void GfxRenderingAPIVulkan::RetunedFrameStatsTick() {
             count(counters.SpecializedDraws - before.SpecializedDraws), count(stats.Waits.CoverageBlocks),
             count(mNativePicaVulkanPipelineCreations - stats.VulkanPipelines), count(stats.Waits.RawVulkanBlocks),
             counters.UberAcquireMilliseconds - before.UberAcquireMilliseconds,
-            stats.Waits.MaximumUberLinkMilliseconds, unavailable, ineligible);
+            stats.Waits.MaximumUberLinkMilliseconds, unavailable, ineligible,
+            count(rawAsync.Requested - rawAsyncBefore.Requested), count(rawAsync.Ready - rawAsyncBefore.Ready),
+            count(rawAsync.Failed - rawAsyncBefore.Failed), rawAsync.Milliseconds - rawAsyncBefore.Milliseconds,
+            rawAsync.MaximumMilliseconds);
     }
+    // Plain Vulkan pipelines made by preparation threads (time measured there).
+    mRetunedRawPipelines.Stats.MaximumMilliseconds = 0.0;
+    stats.RawAsync = mRetunedRawPipelines.Stats;
     stats.Counters = counters;
     stats.Async = async;
     stats.VulkanPipelines = mNativePicaVulkanPipelineCreations;
@@ -69,8 +78,10 @@ void GfxRenderingAPIVulkan::RetunedLogBuild(const std::filesystem::path& cacheDi
 #else
     (void)cacheDirectory;
 #endif
+    // The path is the renderer's whatever the switch says: raw_vulkan has no owned draws.
+    const char* async = !mRetunedAsync.Enabled ? "off" : mRetunedAsync.RawVulkan ? "on:raw_vulkan" : "on:nri_owned";
     std::fprintf(stderr, "RETUNED_BUILD %s worker_nice=%d checkpoint_s=%lld async=%s family=%s threads=%s\n",
                  Retuned::kBuildLabel, Retuned::kBackgroundWorkerNice,
                  static_cast<long long>(Retuned::CheckpointSchedule::kInterval.count()),
-                 mRetunedAsync.Enabled ? "on" : "off", family, threads ? "on" : "off");
+                 async, family, threads ? "on" : "off");
 }

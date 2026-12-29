@@ -17,7 +17,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <iterator>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 
@@ -176,8 +178,73 @@ struct Counters {
     std::array<uint64_t, static_cast<size_t>(Reason::Count)> Ineligible{};
 };
 
+// Why a device draws the way it does, for one line of the log. Filled where
+// the device is created; the availability of the owned-pipeline path is
+// known later and passed to FormatRenderPath.
+struct RenderPathInfo {
+    uint32_t ApiVersion = 0; // as Vulkan packs it
+    uint32_t DriverId = 0;
+    std::string DriverName, DriverInfo;
+    // extension offered / feature offered / enabled on the device
+    bool Sync2Extension = false, Sync2Feature = false, Sync2Enabled = false;
+    bool DynamicRenderingExtension = false, DynamicRenderingFeature = false, DynamicRenderingEnabled = false;
+    // pipeline libraries: supported / asked for / enabled
+    bool LibrariesSupported = false, LibrariesRequested = false, LibrariesEnabled = false;
+};
+
+// A driver's text field of at most capacity bytes, which need not end in a zero.
+inline std::string BoundedText(const char* text, size_t capacity) {
+    size_t length = 0;
+    while (text != nullptr && length < capacity && text[length] != '\0') ++length;
+    return length != 0U ? std::string(text, length) : std::string();
+}
+
+// text between double quotes on one line: at most limit characters, nothing
+// that could end the quotes or the line.
+inline std::string QuotedLogText(std::string_view text, size_t limit) {
+    std::string quoted;
+    quoted.reserve(std::min(text.size(), limit));
+    for (const char character : text.substr(0, limit)) {
+        const auto byte = static_cast<unsigned char>(character);
+        quoted.push_back(byte < 0x20U || byte == 0x7FU ? ' '
+                         : character == '"' ? '\''
+                         : character == '\\' ? '/' : character);
+    }
+    return quoted;
+}
+
+// The RETUNED_RENDER_PATH line without its line end. rawVulkan: no draw is
+// owned by the interop layer, every pipeline is created through plain Vulkan.
+inline std::string FormatRenderPath(const RenderPathInfo& info, bool rawVulkan, bool interopAvailable,
+                                    std::string_view interopReason, bool bridgeAvailable,
+                                    std::string_view bridgeReason) {
+    char line[320];
+    std::snprintf(line, sizeof(line),
+                  "RETUNED_RENDER_PATH path=%s api=%u.%u.%u driver_id=%u driver=\"%s\" info=\"%s\" sync2=%u/%u/%u "
+                  "dynamic_rendering=%u/%u/%u gpl=%u/%u/%u nri=%s bridge=%s",
+                  rawVulkan ? "raw_vulkan" : "nri_owned", info.ApiVersion >> 22U, (info.ApiVersion >> 12U) & 0x3FFU,
+                  info.ApiVersion & 0xFFFU, info.DriverId, QuotedLogText(info.DriverName, 48).c_str(),
+                  QuotedLogText(info.DriverInfo, 64).c_str(), unsigned(info.Sync2Extension), unsigned(info.Sync2Feature),
+                  unsigned(info.Sync2Enabled), unsigned(info.DynamicRenderingExtension),
+                  unsigned(info.DynamicRenderingFeature), unsigned(info.DynamicRenderingEnabled),
+                  unsigned(info.LibrariesSupported), unsigned(info.LibrariesRequested), unsigned(info.LibrariesEnabled),
+                  interopAvailable ? "available" : "unavailable", bridgeAvailable ? "available" : "unavailable");
+    std::string text = line;
+    text += " nri_reason=\"" + QuotedLogText(interopReason, 160) + "\" bridge_reason=\"" +
+            QuotedLogText(bridgeReason, 160) + "\"";
+    return text;
+}
+
 struct Runtime {
     bool Enabled = false;
+    // No draw is owned by the interop layer: every pipeline is created
+    // through plain Vulkan, in the background where a draw may be left out
+    // (retuned_async_raw_jobs.h).
+    bool RawVulkan = false;
+    // Times the render thread itself prepared a program, created a plain
+    // Vulkan pipeline or waited for a background job. Render thread only.
+    uint64_t RawBlocks = 0;
+    RenderPathInfo RenderPath;
     PendingTracker Pending;
     Counters Stats;
     // Draws left out since the renderer started: written on the render
