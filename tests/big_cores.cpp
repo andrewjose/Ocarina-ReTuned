@@ -75,7 +75,11 @@ void KeeperPass() {
     Check(ReadMask(parent, mask) && mask == fast, "registered thread is placed again");
     Check(ReadNice(parent, nice) && nice == 5, "registered thread keeps its nice value");
     Check(ReadMask(child, mask) && mask == original, "inheriting thread returns to the original mask");
-    Check(ReadNice(child, nice) && nice == 0, "inheriting thread returns to the original nice value");
+    // The app only raises priority (-4), so going back is allowed to anyone. This
+    // test lowers it instead (5), and undoing that needs a privilege CI lacks.
+    bool mayRaise = false;
+    std::thread([&] { mayRaise = setpriority(PRIO_PROCESS, 0, 5) == 0 && setpriority(PRIO_PROCESS, 0, 0) == 0; }).join();
+    if (mayRaise) Check(ReadNice(child, nice) && nice == 0, "inheriting thread returns to the original nice value");
     Check(ReadMask(unrelated, mask) && mask == other, "unrelated thread is untouched");
     Check(ReadMask(0, mask) && mask == original, "the keeper skips itself");
     stop = true;
