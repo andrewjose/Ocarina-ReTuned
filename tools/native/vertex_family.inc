@@ -2,6 +2,30 @@
 // Every entry point here is best effort: on any failure the renderer behaves
 // exactly as it does without a family, completing specialized programs.
 
+// Why the family is not used this launch: logged once, and shown on the start
+// menu. The first reason stands.
+void GfxRenderingAPIVulkan::RetunedVertexFamilyOff(const char* reason) {
+    const char* none = nullptr;
+    if (mRetunedVertexFamily.OffReason.compare_exchange_strong(none, reason))
+        std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=off reason=%s\n", reason);
+}
+
+Renderer3ds::RetunedShaderNote GfxRenderingAPIVulkan::RetunedShaderPreparationNote() const {
+    using Note = Renderer3ds::RetunedShaderNote;
+    const auto& family = mRetunedVertexFamily;
+    Note note;
+    if (const char* reason = family.OffReason.load()) {
+        note.Phase = Note::State::Off;
+        note.Reason = Retuned::VertexFamilyOffText(reason);
+    } else if (family.Preparing.load()) {
+        note.Parts = mStartupParts.load();
+        note.Prepared = std::min(mStartupPreparedParts.load(), note.Parts);
+        note.Failed = family.Failures.load();
+        note.Phase = note.Prepared >= note.Parts ? Note::State::Ready : Note::State::Preparing;
+    }
+    return note;
+}
+
 void GfxRenderingAPIVulkan::LoadRetunedVertexFamily() {
     namespace File = Retuned::VertexFamilyFile;
     auto& family = mRetunedVertexFamily;
@@ -14,22 +38,25 @@ void GfxRenderingAPIVulkan::LoadRetunedVertexFamily() {
     family.Known.clear();
     family.LoadedCount = 0;
     family.PreparedFragments.clear();
+    family.FailedVertices.clear();
     family.PreparationRequested = false;
     family.LearningStopped = false;
+    family.OffReason = nullptr;
+    family.Preparing = false;
+    family.Failures = 0;
     try {
         const char* setting = std::getenv("RETUNED_VERTEX_FAMILY");
+        if (setting != nullptr && std::string_view(setting) == "0") return RetunedVertexFamilyOff("env");
         // Always-available programs link pipeline library parts: without
         // them a family has no use, and none is recorded.
-        if ((setting != nullptr && std::string_view(setting) == "0") || !UsesAlwaysAvailablePrograms() ||
-            !mGraphicsPipelineLibrariesEnabled)
-            return;
+        if (!UsesAlwaysAvailablePrograms()) return RetunedVertexFamilyOff("mode");
+        if (!mGraphicsPipelineLibrariesEnabled) return RetunedVertexFamilyOff("no_pipeline_libraries");
         auto directory = VulkanShaderCacheDirectory();
         const auto& contract = Renderer::ShadercCompilerContract();
         std::error_code ignored;
-        if (directory.empty() || contract.empty() || std::filesystem::exists(directory / File::kSwitchOffName, ignored)) {
-            std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=off\n");
-            return;
-        }
+        if (directory.empty()) return RetunedVertexFamilyOff("no_cache_dir");
+        if (contract.empty()) return RetunedVertexFamilyOff("no_compiler_identity");
+        if (std::filesystem::exists(directory / File::kSwitchOffName, ignored)) return RetunedVertexFamilyOff("switch");
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(mPhysicalDevice, &properties);
         char key[96];
@@ -48,7 +75,7 @@ void GfxRenderingAPIVulkan::LoadRetunedVertexFamily() {
             family.LearningStopped = true;
             std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=disabled reason=preparation_unfinished attempts=%u\n",
                          attempts);
-            return;
+            return RetunedVertexFamilyOff("attempts");
         }
         family.Loaded = family.Known;
         family.Artifacts.reserve(family.Loaded.size());
@@ -61,7 +88,8 @@ void GfxRenderingAPIVulkan::LoadRetunedVertexFamily() {
         family.Artifacts.clear();
         family.Known.clear();
         family.LoadedCount = 0;
-        std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=off reason=%s\n", exception.what());
+        std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=failed reason=%s\n", exception.what());
+        RetunedVertexFamilyOff("error");
     }
 }
 
@@ -103,6 +131,7 @@ void GfxRenderingAPIVulkan::BeginRetunedVertexFamilyPreparation() {
     namespace File = Retuned::VertexFamilyFile;
     auto& family = mRetunedVertexFamily;
     family.PreparationRequested = true;
+    family.Preparing = true;
     const auto path = family.Directory / File::kAttemptsName;
     const auto attempts = File::ReadAttempts(path, family.AttemptKey) + 1U;
     File::WriteAttempts(path, family.AttemptKey, attempts);
@@ -110,15 +139,32 @@ void GfxRenderingAPIVulkan::BeginRetunedVertexFamilyPreparation() {
                  family.Artifacts.size(), family.PreparedFragments.size(), attempts);
 }
 
-// Runs on the thread that finishes the startup preparation.
-std::function<void(size_t)> GfxRenderingAPIVulkan::RetunedVertexFamilyCompletion(bool learned) const {
+// Runs on the thread that finishes the startup preparation. The count is of
+// runs cut short, so one that reached its end clears it: a part this driver
+// cannot create would otherwise switch the whole family off after a few
+// launches.
+std::function<void(size_t)> GfxRenderingAPIVulkan::RetunedVertexFamilyCompletion(bool learned) {
     if (!learned) return [](size_t) {};
-    return [path = mRetunedVertexFamily.Directory / Retuned::VertexFamilyFile::kAttemptsName](size_t failures) {
+    return [family = &mRetunedVertexFamily,
+            path = mRetunedVertexFamily.Directory / Retuned::VertexFamilyFile::kAttemptsName](size_t failures) {
+        family->Failures = failures;
         std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=prepared failures=%zu\n", failures);
-        if (failures != 0U) return;
         std::error_code ignored;
         std::filesystem::remove(path, ignored);
     };
+}
+
+// Preparation thread, before the part is counted as prepared. A failed item
+// does not say which of its two parts failed: neither is linked by a draw,
+// which would create it again and wait for the same failure.
+void GfxRenderingAPIVulkan::ExcludeRetunedFailedPart(std::span<const uint32_t> vertex,
+                                                     std::span<const uint32_t> fragment) {
+    auto& family = mRetunedVertexFamily;
+    std::lock_guard lock(family.Mutex);
+    family.FailedVertices.insert(vertex.data());
+    family.PreparedFragments.erase(fragment.data());
+    std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=part_failed vertex_words=%zu fragment_words=%zu\n",
+                 vertex.size(), fragment.size());
 }
 
 // A title family's parts are prepared as upstream prepares them. A learned
@@ -129,7 +175,7 @@ bool GfxRenderingAPIVulkan::RetunedUberPartsPrepared(std::span<const uint32_t> v
     const auto& family = mRetunedVertexFamily;
     if (!family.Owns(vertex)) return true;
     return family.PreparationRequested && mStartupPreparedParts.load() >= mStartupParts.load() &&
-           family.PreparedFragments.contains(fragment.data());
+           family.PreparedFragments.contains(fragment.data()) && !family.FailedVertices.contains(vertex.data());
 }
 
 bool GfxRenderingAPIVulkan::WantsRetunedVertexPrograms() const {
@@ -144,7 +190,11 @@ bool GfxRenderingAPIVulkan::WantsRetunedVertexPrograms() const {
 void GfxRenderingAPIVulkan::SeedRetunedVertexPrograms(std::span<const std::string> sources) {
     namespace File = Retuned::VertexFamilyFile;
     auto& family = mRetunedVertexFamily;
-    if (!WantsRetunedVertexPrograms() || !mUberNativePicaShaders.empty()) return;
+    if (!WantsRetunedVertexPrograms() || !mUberNativePicaShaders.empty()) {
+        std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=seed_skipped reason=%s\n",
+                     mUberNativePicaShaders.empty() ? "not_wanted" : "programs_resolved");
+        return;
+    }
     size_t compiled = 0, failed = 0;
     const auto start = std::chrono::steady_clock::now();
     for (const auto& source : sources) {

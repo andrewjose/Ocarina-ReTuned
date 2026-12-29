@@ -39,6 +39,11 @@ int main(int argc, char** argv) {
     assert(File::ReadAttempts(attempts, "key") == 0U);
     File::WriteAttempts(attempts, "key", 2U);
     assert(File::ReadAttempts(attempts, "key") == 2U && File::ReadAttempts(attempts, "other") == 0U);
+    // Counts written by the first test builds, under the old name, are not read.
+    assert(std::string_view(File::kAttemptsName) != "retuned_vertex_family.attempts" && File::kMaximumAttempts == 5U);
+    for (const char* reason : {"switch", "env", "mode", "no_pipeline_libraries", "attempts", "no_programs", "other"})
+        assert(Retuned::VertexFamilyOffText(reason)[0] != 0);
+    assert(std::string_view(Retuned::VertexFamilyOffText("switch")) == "turned off in settings");
 
     Retuned::VertexFamilyRuntime runtime;
     runtime.Loaded = loaded;

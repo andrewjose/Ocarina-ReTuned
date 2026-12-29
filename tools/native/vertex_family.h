@@ -12,6 +12,7 @@
 #include "fast/renderer3ds/pica_vertex_artifact.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -37,11 +38,13 @@ inline constexpr uint32_t kVersion = 1U;
 inline constexpr size_t kMaximumPrograms = 32U;
 inline constexpr uint64_t kMaximumWords = 1024U * 1024U; // 4 MiB a program
 inline constexpr uint64_t kMaximumBytes = 64ULL * 1024ULL * 1024ULL;
-// A preparation that did not finish this many times is not started again
-// for the same compiler and driver.
-inline constexpr uint32_t kMaximumAttempts = 3U;
+// A preparation that was cut short (app closed or killed) this many times in
+// a row is not started again for the same compiler and driver. One that ran
+// to its end clears the count, whatever its parts' results.
+inline constexpr uint32_t kMaximumAttempts = 5U;
 inline constexpr char kName[] = "retuned_vertex_family_v1.bin";
-inline constexpr char kAttemptsName[] = "retuned_vertex_family.attempts";
+// v2: counts of the first test builds (which also counted failed parts) do not carry over.
+inline constexpr char kAttemptsName[] = "retuned_vertex_family_v2.attempts";
 // An empty file of this name in the cache folder turns the family off.
 inline constexpr char kSwitchOffName[] = "retuned_vertex_family.off";
 
@@ -148,6 +151,19 @@ inline void WriteAttempts(const std::filesystem::path& path, std::string_view ke
 }
 } // namespace VertexFamilyFile
 
+// A logged reason, in words for the player.
+inline const char* VertexFamilyOffText(std::string_view reason) noexcept {
+    if (reason == "switch") return "turned off in settings";
+    if (reason == "env") return "turned off by the environment";
+    if (reason == "no_pipeline_libraries" || reason == "no_owned_draws") return "not supported by this graphics driver";
+    if (reason == "mode" || reason == "no_queue") return "not used by this renderer mode";
+    if (reason == "attempts") return "it was interrupted too many times";
+    if (reason == "no_programs") return "no shader programs were found";
+    if (reason == "no_cache_dir") return "no cache folder";
+    if (reason == "no_compiler_identity") return "no shader compiler";
+    return "it could not start";
+}
+
 // Owned by the Vulkan backend. Loaded is fixed between device initializations:
 // Artifacts and every span handed out view it.
 struct VertexFamilyRuntime {
@@ -159,6 +175,14 @@ struct VertexFamilyRuntime {
     // Startup preparation: what it was asked to create from Loaded.
     bool PreparationRequested = false;
     std::unordered_set<const uint32_t*> PreparedFragments;
+    // Parts whose creation failed: preparation threads change the two sets
+    // under Mutex before they count the part as prepared, and draws read
+    // them only once every part is counted.
+    std::unordered_set<const uint32_t*> FailedVertices;
+    // For the start menu's status line (any thread).
+    std::atomic<const char*> OffReason{nullptr};
+    std::atomic<bool> Preparing{false};
+    std::atomic<size_t> Failures{0};
     // Loaded plus what this session compiled; written by preparation threads.
     std::mutex Mutex;
     std::vector<LearnedVertexProgram> Known;

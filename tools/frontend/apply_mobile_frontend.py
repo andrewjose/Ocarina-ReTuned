@@ -115,6 +115,13 @@ def apply(engine):
     return true;
   }
 '''
+    # The start menu covers the preparation screen: name the one-time shader work on it
+    # (part of the block, so that applying again finds the block unchanged).
+    if 'DrawRetunedShaderNote' in (runtime/'oot3d_native_preparation_screen.h').read_text():
+        hold=hold.replace('    gui->EndDraw();\n',
+            '    if(programPreparation!=nullptr)\n'
+            '      preparationScreen.DrawRetunedShaderNote(programPreparation->RetunedShaderPreparationNote(),std::chrono::steady_clock::now());\n'
+            '    gui->EndDraw();\n')
     edit(frame,before,hold+before)
     inputs=runtime/'oot3d_native_a32_window_input.cpp'
     edit(inputs,'#include "oot3d_native_a32_window_shared.h"','#include "oot3d_native_a32_window_shared.h"\n#include "fast/oot3d/retuned_touch_overlay.h"')

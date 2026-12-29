@@ -59,7 +59,11 @@ inline void AppendRetunedVertexSources(const Retuned::VertexSeed::VertexEntry& e
 inline void SeedRetunedVertexFamily(Fast::Renderer3ds::PicaProgramPreparationBackend& backend,
                                     const std::filesystem::path& romFs, uint64_t offset, uint64_t size) noexcept {
     try {
-        if (!backend.UsesAlwaysAvailablePrograms() || !backend.WantsRetunedVertexPrograms()) return;
+        if (!backend.UsesAlwaysAvailablePrograms() || !backend.WantsRetunedVertexPrograms()) {
+            std::fprintf(stderr, "RETUNED_VERTEX_FAMILY state=seed_skipped reason=%s\n",
+                         backend.UsesAlwaysAvailablePrograms() ? "not_wanted" : "mode");
+            return;
+        }
         std::vector<std::string> sources;
         size_t binaries = 0, rejected = 0;
         for (const auto& bytes : Retuned::VertexSeed::ReadShaderBinaries(romFs, offset, size)) {
