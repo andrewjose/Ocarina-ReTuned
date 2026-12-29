@@ -239,10 +239,145 @@ public final class StartupDiagnostics extends Application {
     }
 
     /** Copies this app's logs to Download/ReTuned so testers can share them without adb. */
-    private static final class LogExport {
-        private static final int LIMIT = 1024 * 1024, KEEP = 5;
-        private static final String PREFIX = "ReTuned-log-", FOLDER = "Download/ReTuned/";
+    static final class LogExport {
+        static final int HEAD = 256 * 1024, TAIL = 1024 * 1024, KEEP = 12;
+        static final int KEY_FIRST = 150, KEY_LAST = 250, KEY_WIDTH = 2048, SEAM = 4096;
+        static final int LOGCAT_LINES = 4000, LOGCAT_BYTES = 1024 * 1024, LOGCAT_MILLIS = 5000;
+        private static final String PREFIX = "ReTuned-log-", FOLDER = "Download/ReTuned/", STAMP = "log_export_stamp";
+        // One-off results and failures; per-draw and per-pipeline trace lines are left to the full log.
+        private static final String[] KEYS = {"RETUNED_", "TRIAEVUM_VULKAN_DEVICE", "TRIAEVUM_NRI_GPL_CAPABILITY",
+            "TRIAEVUM_NRI_GPL_ABI", "TRIAEVUM_NRI_PIPELINE_LIBRARIES", "TRIAEVUM_NRI_PIPELINE_CREATE_FAILED",
+            "TRIAEVUM_PIPELINE_PREPARE_THREADS", "TRIAEVUM_SHADER_PREPARATION", "TRIAEVUM_NATIVE_PROGRAM_PREPARATION",
+            "TRIAEVUM_INITIAL_PREPARATION", "TRIAEVUM_HYBRID_PREPARATION", "TRIAEVUM_PASS_ARTIFACT_MISS",
+            "TRIAEVUM_PREPARATION_TASK_FAILED"};
         private static android.net.Uri background;
+
+        interface Body { void write(java.io.OutputStream output) throws java.io.IOException; }
+
+        /** The first and last matching lines of one log, so a long session cannot push startup results out. */
+        static final class KeyLines {
+            private final ArrayList<String> first = new ArrayList<>();
+            private final ArrayDeque<String> last = new ArrayDeque<>();
+            long total;
+            static boolean matches(String line) {
+                for (String key : KEYS) if (line.startsWith(key)) return true;
+                return false;
+            }
+            void line(byte[] bytes, int length) {
+                // Every key starts with one of these letters; skip decoding the other lines.
+                if (length == 0 || (bytes[0] != 'R' && bytes[0] != 'T')) return;
+                if (bytes[length - 1] == '\r') length--;
+                String text = new String(bytes, 0, length, java.nio.charset.StandardCharsets.UTF_8);
+                if (!matches(text)) return;
+                total++;
+                if (first.size() < KEY_FIRST) { first.add(text); return; }
+                last.addLast(text);
+                if (last.size() > KEY_LAST) last.removeFirst();
+            }
+            void writeTo(java.io.OutputStream output) throws java.io.IOException {
+                if (total == 0) { text(output, "none\n"); return; }
+                for (String line : first) text(output, line + "\n");
+                long omitted = total - first.size() - last.size();
+                if (omitted > 0) text(output, "[... " + omitted + " matching lines omitted; see the full log ...]\n");
+                for (String line : last) text(output, line + "\n");
+            }
+        }
+
+        /** The start and end of one log, read in a single pass and kept as bytes. */
+        static final class Excerpt {
+            private final java.io.ByteArrayOutputStream head = new java.io.ByteArrayOutputStream();
+            private final int headLimit, tailLimit;
+            private byte[] ring;
+            private long tailTotal;
+            long total;
+            String error;
+            Excerpt(int headLimit, int tailLimit) { this.headLimit = headLimit; this.tailLimit = tailLimit; }
+
+            /** Reads at most {@code limit} bytes, so a log that is still growing cannot hold the export open. */
+            static Excerpt scan(java.io.InputStream input, long limit, int headLimit, int tailLimit, KeyLines keys) {
+                Excerpt result = new Excerpt(headLimit, tailLimit);
+                byte[] block = new byte[16384], line = new byte[KEY_WIDTH];
+                int lineLength = 0;
+                try {
+                    while (result.total < limit) {
+                        int count = input.read(block, 0, (int) Math.min(block.length, limit - result.total));
+                        if (count <= 0) break;
+                        result.add(block, count);
+                        if (keys == null) continue;
+                        for (int i = 0; i < count; i++) {
+                            if (block[i] == '\n') { keys.line(line, lineLength); lineLength = 0; }
+                            else if (lineLength < KEY_WIDTH) line[lineLength++] = block[i];
+                        }
+                    }
+                } catch (java.io.IOException failure) { result.error = failure.toString(); }
+                if (keys != null) keys.line(line, lineLength);
+                return result;
+            }
+            private void add(byte[] block, int count) {
+                total += count;
+                int kept = Math.min(count, headLimit - head.size());
+                head.write(block, 0, kept);
+                if (kept == count) return;
+                if (ring == null) ring = new byte[tailLimit];
+                for (int i = kept; i < count;) {
+                    int at = (int) (tailTotal % tailLimit), run = Math.min(count - i, tailLimit - at);
+                    System.arraycopy(block, i, ring, at, run);
+                    tailTotal += run; i += run;
+                }
+            }
+            boolean cut() { return tailTotal > tailLimit; }
+            void writeTo(java.io.OutputStream output) throws java.io.IOException {
+                byte[] start = head.toByteArray();
+                if (!cut()) {
+                    output.write(start);
+                    if (ring != null) output.write(ring, 0, (int) tailTotal);
+                } else {
+                    // Cut on line ends where one is near, so both pieces start and stop on whole lines.
+                    int headEnd = start.length;
+                    for (int i = start.length; i > Math.max(0, start.length - SEAM); i--)
+                        if (start[i - 1] == '\n') { headEnd = i; break; }
+                    int origin = (int) (tailTotal % tailLimit), skip = 0;
+                    for (int i = 0; i < Math.min(SEAM, tailLimit); i++)
+                        if (ring[(origin + i) % tailLimit] == '\n') { skip = i + 1; break; }
+                    long omitted = start.length - headEnd + (tailTotal - tailLimit) + skip;
+                    output.write(start, 0, headEnd);
+                    text(output, (headEnd > 0 && start[headEnd - 1] != '\n' ? "\n" : "") + "[... " + omitted
+                        + " bytes omitted here; the complete file stays in the app's logs folder ...]\n");
+                    int from = (origin + skip) % tailLimit, length = tailLimit - skip;
+                    int run = Math.min(length, tailLimit - from);
+                    output.write(ring, from, run);
+                    output.write(ring, 0, length - run);
+                }
+                if (error != null) text(output, "\n[reading stopped: " + error + "]\n");
+            }
+        }
+
+        static void text(java.io.OutputStream output, String value) throws java.io.IOException {
+            output.write(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        /** Copies until the source ends, fails or was closed by a timeout; only write failures propagate. */
+        static long pump(java.io.InputStream input, java.io.OutputStream output, long limit) throws java.io.IOException {
+            byte[] block = new byte[16384];
+            long total = 0;
+            while (total < limit) {
+                int count;
+                try { count = input.read(block, 0, (int) Math.min(block.length, limit - total)); }
+                catch (java.io.IOException closed) { break; }
+                if (count <= 0) break;
+                output.write(block, 0, count);
+                total += count;
+            }
+            return total;
+        }
+        /** Identifies the set-aside logs, so a launch that has nothing new does not use up a slot. */
+        static String stamp(java.io.File logs, String failure) {
+            StringBuilder value = new StringBuilder();
+            for (String name : new String[] {"native-stderr", "native-stdout"}) {
+                java.io.File file = new java.io.File(logs, name + "-previous.log");
+                value.append(file.lastModified()).append(':').append(file.length()).append(',');
+            }
+            return value.append(failure == null ? 0 : failure.hashCode()).toString();
+        }
 
         static void launched(Application app) {
             try {
@@ -255,7 +390,8 @@ public final class StartupDiagnostics extends Application {
                 android.content.SharedPreferences p = prefs(app);
                 String session = "\nPrevious session driver: " + p.getString("active_driver", "not captured")
                     + "\nPrevious session Vulkan: " + p.getString("runtime_vulkan", "not captured");
-                start(app, "app launch (native logs are from the previous session)" + session, "-previous.log", 0);
+                // Wait for onCreate to record how the previous session ended, so the report includes it.
+                start(app, "app launch (native logs are from the previous session)" + session, "-previous.log", 500, false);
                 app.registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
                     private int visible;
                     @Override public void onActivityStarted(Activity activity) { visible++; }
@@ -263,7 +399,7 @@ public final class StartupDiagnostics extends Application {
                         // A finishing game ends its process; the next launch exports that session.
                         if (--visible > 0 || activity.isFinishing() || activity.isChangingConfigurations()) return;
                         // Let the render thread write its counters before reading them.
-                        start(app, "app sent to background", ".log", 1500);
+                        start(app, "app sent to background", ".log", 1500, true);
                     }
                     @Override public void onActivityCreated(Activity activity, android.os.Bundle state) { }
                     @Override public void onActivityResumed(Activity activity) { }
@@ -273,31 +409,53 @@ public final class StartupDiagnostics extends Application {
                 });
             } catch (Throwable error) { android.util.Log.w("ReTunedLog", "Log export unavailable", error); }
         }
-        private static void start(Context c, String reason, String suffix, long delay) {
+        private static void start(Context c, String reason, String suffix, long delay, boolean background) {
             try {
                 new Thread(() -> {
-                    try { Thread.sleep(delay); export(c, reason, suffix, delay > 0); }
+                    try { Thread.sleep(delay); export(c, reason, suffix, background); }
                     catch (Throwable error) { android.util.Log.w("ReTunedLog", "Log export failed", error); }
                 }, "retuned-log").start();
             } catch (Throwable error) { android.util.Log.w("ReTunedLog", "Log export failed", error); }
         }
         private static synchronized void export(Context c, String reason, String suffix, boolean replace) throws Exception {
             java.io.File logs = new java.io.File(c.getExternalFilesDir(null), "logs");
-            String errors = read(new java.io.File(logs, "native-stderr" + suffix));
-            StringBuilder out = new StringBuilder("Ocarina ReTuned log\nCreated at: ").append(reason)
-                .append("\nAndroid: ").append(Build.VERSION.RELEASE).append("; build: ").append(Build.DISPLAY)
-                .append("\nMay contain file paths. Nothing is uploaded automatically.\n\n").append(report(c))
-                .append("\n\n===== RETUNED_PREPARATION_STATS =====\n");
-            for (String line : errors.split("\n"))
-                if (line.contains("RETUNED_PREPARATION_STATS")) out.append(line).append('\n');
-            out.append("\n===== native-stderr").append(suffix).append(" =====\n").append(errors)
-                .append("\n===== native-stdout").append(suffix).append(" =====\n")
-                .append(read(new java.io.File(logs, "native-stdout" + suffix)))
-                .append("\n===== logcat =====\n").append(logcat());
-            byte[] text = out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            // Background exports always carry new lines; a launch often has the same previous session again.
+            String stamp = replace ? null : stamp(logs, prefs(c).getString("failure", ""));
+            if (stamp != null && stamp.equals(prefs(c).getString(STAMP, null))) return;
+            String[] names = {"native-stderr" + suffix, "native-stdout" + suffix};
+            String[] written = new String[names.length];
+            KeyLines[] keys = new KeyLines[names.length];
+            Excerpt[] parts = new Excerpt[names.length];
+            for (int i = 0; i < names.length; i++) {
+                java.io.File file = new java.io.File(logs, names[i]);
+                if (!file.isFile()) continue;
+                long length = file.length();
+                written[i] = "Last written: " + new Date(file.lastModified()) + "; " + length + " bytes\n";
+                keys[i] = new KeyLines();
+                try (java.io.FileInputStream input = new java.io.FileInputStream(file)) {
+                    parts[i] = Excerpt.scan(input, length, HEAD, TAIL, keys[i]);
+                } catch (java.io.IOException error) { written[i] += "unavailable: " + error + '\n'; }
+            }
+            String header = "Ocarina ReTuned log\nCreated at: " + reason
+                + "\nAndroid: " + Build.VERSION.RELEASE + "; build: " + Build.DISPLAY
+                + "\nMay contain file paths. Nothing is uploaded automatically.\n\n" + report(c) + "\n";
+            Body body = output -> {
+                text(output, header);
+                text(output, "\n===== KEY LINES (first " + KEY_FIRST + " and last " + KEY_LAST + " per log) =====\n");
+                for (int i = 0; i < names.length; i++) {
+                    text(output, "--- " + names[i] + " ---\n");
+                    if (keys[i] == null) text(output, "not captured\n"); else keys[i].writeTo(output);
+                }
+                for (int i = 0; i < names.length; i++) {
+                    text(output, "\n===== " + names[i] + " =====\n" + (written[i] == null ? "not captured\n" : written[i]));
+                    if (parts[i] != null) parts[i].writeTo(output);
+                }
+                text(output, "\n===== logcat =====\n");
+                logcat(output);
+            };
             String name = PREFIX + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
             try {
-                android.net.Uri saved = publish(c, name, text);
+                android.net.Uri saved = publish(c, name, body);
                 // Later background exports contain the earlier ones; keep one per session.
                 if (replace) {
                     android.net.Uri old = background;
@@ -308,40 +466,37 @@ public final class StartupDiagnostics extends Application {
             } catch (Exception error) {
                 android.util.Log.w("ReTunedLog", "Downloads unavailable; using app storage", error);
                 logs.mkdirs();
-                java.nio.file.Files.write(new java.io.File(logs, name).toPath(), text);
-                String[] names = logs.list((directory, file) -> file.startsWith(PREFIX));
-                if (names == null) return;
-                Arrays.sort(names);
-                for (int i = 0; i < names.length - KEEP; i++) new java.io.File(logs, names[i]).delete();
+                try (java.io.OutputStream output = new java.io.BufferedOutputStream(
+                        new java.io.FileOutputStream(new java.io.File(logs, name)))) { body.write(output); }
+                String[] kept = logs.list((directory, file) -> file.startsWith(PREFIX));
+                if (kept != null) {
+                    Arrays.sort(kept);
+                    for (int i = 0; i < kept.length - KEEP; i++) new java.io.File(logs, kept[i]).delete();
+                }
             }
+            if (stamp != null) prefs(c).edit().putString(STAMP, stamp).apply();
         }
         // Without READ_LOGS, Android returns only lines written by this app's own user ID.
-        private static String logcat() {
-            java.lang.Process process = null;
+        private static void logcat(java.io.OutputStream output) throws java.io.IOException {
+            java.lang.Process started;
             try {
-                process = new ProcessBuilder("logcat", "-d", "-v", "threadtime").redirectErrorStream(true).start();
-                return tail(process.getInputStream());
-            } catch (java.io.IOException error) { return "unavailable: " + error; }
-            finally { if (process != null) process.destroy(); }
+                started = new ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", String.valueOf(LOGCAT_LINES))
+                    .redirectErrorStream(true).start();
+            } catch (java.io.IOException | RuntimeException error) { text(output, "unavailable: " + error + "\n"); return; }
+            java.lang.Process process = started;
+            boolean[] stopped = {false};
+            // A stuck logcat must not keep the pending Downloads entry open.
+            Thread timeout = new Thread(() -> {
+                try { Thread.sleep(LOGCAT_MILLIS); stopped[0] = true; process.destroy(); }
+                catch (InterruptedException finished) { }
+            }, "retuned-logcat-timeout");
+            timeout.setDaemon(true);
+            timeout.start();
+            try { pump(process.getInputStream(), output, LOGCAT_BYTES); }
+            finally { timeout.interrupt(); process.destroy(); }
+            if (stopped[0]) text(output, "\n[logcat stopped after " + LOGCAT_MILLIS / 1000 + " s]\n");
         }
-        private static String read(java.io.File file) {
-            if (!file.isFile()) return "not captured\n";
-            try (java.io.FileInputStream input = new java.io.FileInputStream(file)) {
-                input.getChannel().position(Math.max(0, file.length() - LIMIT));
-                return "Last written: " + new Date(file.lastModified()) + '\n' + tail(input);
-            } catch (java.io.IOException error) { return "unavailable: " + error + '\n'; }
-        }
-        private static String tail(java.io.InputStream input) throws java.io.IOException {
-            byte[] ring = new byte[LIMIT];
-            long total = 0;
-            for (int count; (count = input.read(ring, (int) (total % LIMIT), LIMIT - (int) (total % LIMIT))) > 0;) total += count;
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            int end = (int) (total % LIMIT);
-            if (total > LIMIT) out.write(ring, end, LIMIT - end);
-            out.write(ring, 0, total == LIMIT ? LIMIT : end);
-            return new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
-        }
-        private static android.net.Uri publish(Context c, String name, byte[] text) throws java.io.IOException {
+        private static android.net.Uri publish(Context c, String name, Body body) throws java.io.IOException {
             ContentResolver resolver = c.getContentResolver();
             ContentValues values = new ContentValues();
             values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name);
@@ -351,12 +506,17 @@ public final class StartupDiagnostics extends Application {
             android.net.Uri uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new java.io.IOException("Downloads rejected the log");
             try {
-                try (java.io.OutputStream output = resolver.openOutputStream(uri)) { output.write(text); }
+                java.io.OutputStream raw = resolver.openOutputStream(uri);
+                if (raw == null) throw new java.io.IOException("Downloads did not open the log");
+                try (java.io.OutputStream output = new java.io.BufferedOutputStream(raw, 65536)) { body.write(output); }
                 values.clear();
                 values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
                 resolver.update(uri, values, null, null);
                 return uri;
-            } catch (java.io.IOException | RuntimeException error) { resolver.delete(uri, null, null); throw error; }
+            } catch (java.io.IOException | RuntimeException error) {
+                try { resolver.delete(uri, null, null); } catch (RuntimeException ignored) { }
+                throw error;
+            }
         }
         private static void prune(Context c) {
             android.net.Uri files = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
