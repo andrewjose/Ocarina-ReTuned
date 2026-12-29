@@ -19,6 +19,32 @@ def hook_background(root):
         source.write_text(text.replace(BACKGROUND_BEFORE, BACKGROUND_AFTER))
 
 
+def lower_preparation_priority(base):
+    """Android: preparation threads run below the game, audio and render threads (upstream: Windows only)."""
+    path = base / 'src/fast/renderer3ds/pica_preparation_queue.cpp'
+    source = path.read_text()
+    include = '#include <exception>\n'
+    includes = (include + '\n#ifdef __ANDROID__\n#include <atomic>\n#include <cerrno>\n'
+                '#include <sys/resource.h>\n#include <unistd.h>\n#endif\n')
+    before = ('    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);\n'
+              '#endif\n')
+    after = before + (
+        '#ifdef __ANDROID__\n'
+        '    // A nice value belongs to the thread here; the game, audio and render\n'
+        '    // threads stay at the default of 0.\n'
+        '    if (setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 8) != 0) {\n'
+        '        static std::atomic<bool> logged{false};\n'
+        '        if (!logged.exchange(true))\n'
+        '            std::fprintf(stderr, "RETUNED_PREPARATION_PRIORITY state=unchanged errno=%d\\n", errno);\n'
+        '    }\n'
+        '#endif\n')
+    if after in source:
+        return
+    if source.count(before) != 1 or source.count(include) != 1:
+        raise ValueError('Preparation thread priority context changed')
+    path.write_text(source.replace(before, after).replace(include, includes))
+
+
 def apply(root):
     base = Path(root) / 'runtime/three_ds_recomp'
 
@@ -41,9 +67,10 @@ def apply(root):
          '    VkPipelineCache mPipelineCache = VK_NULL_HANDLE;\n'
          '    std::thread mPipelineCacheCheckpointThread;\n'
          '    std::atomic<bool> mPipelineCacheCheckpointBusy{false};\n'
-         '    std::chrono::steady_clock::time_point mPipelineCacheCheckpointTime =\n'
-         '        std::chrono::steady_clock::now();\n'
-         '    uint64_t mPipelineCacheCheckpointCreations = 0;')
+         '    Retuned::CheckpointSchedule mPipelineCacheCheckpointSchedule;')
+    (base / 'include/fast/renderer3ds/retuned_pipeline_cache_schedule.h').write_text(
+        Path(__file__).with_name('pipeline_cache_schedule.h').read_text())
+    edit(header, '#include <span>', '#include <span>\n#include "fast/renderer3ds/retuned_pipeline_cache_schedule.h"')
     if '#include <filesystem>' not in (base / header).read_text():
         edit(header, '#include <atomic>', '#include <atomic>\n#include <filesystem>')
     source = 'src/fast/backends/'
@@ -59,3 +86,4 @@ def apply(root):
     edit(source + 'gfx_vulkan_lifecycle.cpp', '        StorePipelineCache();',
          '        JoinPipelineCacheCheckpoint();\n        StorePipelineCache();')
     hook_background(root)
+    lower_preparation_priority(base)

@@ -18,6 +18,16 @@ class FrameStatsTests(unittest.TestCase):
                             str(ROOT / 'tests/frame_stats.cpp'), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
+    def test_pipeline_cache_checkpoint_schedule(self):
+        compiler = shutil.which('clang++') or shutil.which('g++')
+        if not compiler:
+            self.skipTest('C++ compiler unavailable')
+        with tempfile.TemporaryDirectory() as temp:
+            binary = pathlib.Path(temp) / 'pipeline-cache-schedule-test'
+            subprocess.run([compiler, '-std=c++20', '-Wall', '-Wextra', '-Werror',
+                            str(ROOT / 'tests/pipeline_cache_schedule.cpp'), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_the_log_line_names_every_field(self):
         line = (ROOT / 'tools/native/frame_stats.inc').read_text()
         for field in ('seconds', 'frames', 'avg_ms', 'worst_ms', 'over50', 'over100', 'over250', 'blocked_draws',

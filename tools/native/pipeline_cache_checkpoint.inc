@@ -2,9 +2,7 @@
 // Upstream writes them only in Shutdown(). A mobile process is usually swiped
 // away or reclaimed in the background instead, so nothing the driver compiled
 // in that session reached the disk and every pipeline was compiled again.
-namespace {
-constexpr auto kPipelineCacheCheckpointInterval = std::chrono::seconds(30);
-}
+// When: retuned_pipeline_cache_schedule.h.
 
 void GfxRenderingAPIVulkan::JoinPipelineCacheCheckpoint() {
     if (mPipelineCacheCheckpointThread.joinable()) mPipelineCacheCheckpointThread.join();
@@ -15,6 +13,7 @@ void GfxRenderingAPIVulkan::JoinPipelineCacheCheckpoint() {
 void GfxRenderingAPIVulkan::WritePipelineCacheCheckpoint(
     const std::filesystem::path& path, const std::filesystem::path& nriPath) {
     try {
+        const auto start = std::chrono::steady_clock::now();
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(mPhysicalDevice, &properties);
         const auto header = MakePipelineCacheHeader(properties);
@@ -36,8 +35,10 @@ void GfxRenderingAPIVulkan::WritePipelineCacheCheckpoint(
                 if (StorePipelineCacheData(path, header, data, &error)) vulkanBytes = data.size();
             }
         }
-        std::fprintf(stderr, "RETUNED_PIPELINE_CACHE_CHECKPOINT nri_bytes=%zu vulkan_bytes=%zu%s%s\n",
-                     nriBytes, vulkanBytes, error.empty() ? "" : " error=", error.c_str());
+        std::fprintf(stderr, "RETUNED_PIPELINE_CACHE_CHECKPOINT nri_bytes=%zu vulkan_bytes=%zu ms=%.0f%s%s\n",
+                     nriBytes, vulkanBytes,
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
+                     error.empty() ? "" : " error=", error.c_str());
     } catch (const std::exception& exception) {
         std::fprintf(stderr, "RETUNED_PIPELINE_CACHE_CHECKPOINT failed=%s\n", exception.what());
     } catch (...) {
@@ -53,13 +54,13 @@ void GfxRenderingAPIVulkan::CheckpointPipelineCaches(bool force) {
     if (force) mRetunedFrameStats.Window.Suspend();
     if (mDevice == VK_NULL_HANDLE) return;
     const auto now = std::chrono::steady_clock::now();
-    if (!force && (mPipelineCacheCheckpointBusy.load(std::memory_order_acquire) ||
-                   now - mPipelineCacheCheckpointTime < kPipelineCacheCheckpointInterval))
-        return;
-    mPipelineCacheCheckpointTime = now;
-    const uint64_t creations = mNativePicaVulkanPipelineCreations +
-                               mNriPicaPipelineBridge.PipelineStatistics().CreationAttempts;
-    if (creations == mPipelineCacheCheckpointCreations) return;
+    auto& schedule = mPipelineCacheCheckpointSchedule;
+    schedule.Observe(now, mNativePicaVulkanPipelineCreations +
+                              mNriPicaPipelineBridge.PipelineStatistics().CreationAttempts);
+    if (!schedule.Dirty()) return;
+    if (!force && (mPipelineCacheCheckpointBusy.load(std::memory_order_acquire) || !schedule.Due(now))) return;
+    // Everything observed so far is this write's; what follows waits for the next.
+    schedule.Written(now);
     {
         // The shutdown report of these counters is rarely reached on a phone.
         const auto& counters = mNativePicaPreparationCounters;
@@ -77,7 +78,6 @@ void GfxRenderingAPIVulkan::CheckpointPipelineCaches(bool force) {
     const auto nriPath = VulkanPipelineCachePath(true);
     if (path.empty()) return;
     JoinPipelineCacheCheckpoint();
-    mPipelineCacheCheckpointCreations = creations;
     if (force) {
         WritePipelineCacheCheckpoint(path, nriPath);
         return;
@@ -85,6 +85,8 @@ void GfxRenderingAPIVulkan::CheckpointPipelineCaches(bool force) {
     mPipelineCacheCheckpointBusy.store(true, std::memory_order_release);
     try {
         mPipelineCacheCheckpointThread = std::thread([this, path, nriPath] {
+            // Below the game, audio and render threads, like the preparation threads.
+            Renderer3ds::LowerPicaPreparationThreadPriority();
             WritePipelineCacheCheckpoint(path, nriPath);
             mPipelineCacheCheckpointBusy.store(false, std::memory_order_release);
         });
