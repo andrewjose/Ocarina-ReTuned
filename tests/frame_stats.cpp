@@ -54,5 +54,45 @@ int main() {
         assert(log.Take(at(30000), 9, fresh) && fresh == 6U);
         assert(log.Take(at(40000), 2, fresh) && fresh == 2U); // the counter restarted
     }
+    {
+        // Callbacks every 15.6 ms; one comes 40 ms late.
+        AudioSharedStats stats;
+        const int64_t period = 15644000;
+        int64_t now = 1000000000;
+        for (int i = 0; i < 10; ++i) stats.Callback(now += period, period);
+        stats.Callback(now += 40000000, period);
+        stats.Callback(now += 2 * period, period); // exactly two periods: not late
+        stats.Ring(1, 200, 32728, 32000, 5);
+        const AudioTotals totals = stats.Read();
+        assert(totals.Callbacks == 12U && totals.LateCallbacks == 1U);
+        assert(totals.Overflows == 1U && totals.DroppedFrames == 200U && totals.ClippedSamples == 5U);
+        assert(stats.TakeMaximumGapMicroseconds() == 40000U && stats.TakeMaximumGapMicroseconds() == 0U);
+        // After a deliberate stop the first callback is not measured.
+        stats.Restart();
+        stats.Callback(now += 5000000000LL, period);
+        assert(stats.Read().LateCallbacks == 1U && stats.TakeMaximumGapMicroseconds() == 0U);
+    }
+    {
+        AudioStatsLog log;
+        AudioLine line;
+        AudioTotals totals;
+        assert(!log.Take(at(0), totals, line));     // starts the interval
+        totals.PushedFrames = 327285;
+        totals.RenderedFrames = 327280;
+        assert(!log.Take(at(10000), totals, line)); // nothing wrong: wait for the minute
+        totals.PushedFrames = 6 * 327285;
+        totals.RenderedFrames = 6 * 327280;
+        assert(log.Take(at(60000), totals, line));
+        assert(line.Seconds == 60.0 && line.ProducedHz == 32728.5 && line.ConsumedHz == 32728.0);
+        assert(line.Fresh.Underruns == 0U && line.Fresh.Overflows == 0U);
+        totals.LateCallbacks = 3;
+        totals.Underruns = 2;
+        assert(!log.Take(at(65000), totals, line)); // too soon
+        assert(log.Take(at(70000), totals, line) && line.Fresh.LateCallbacks == 3U && line.Fresh.Underruns == 2U);
+        assert(line.Seconds == 10.0 && line.ProducedHz == 0.0);
+        totals = {};
+        totals.Overflows = 1; // the counters restarted with a new device
+        assert(log.Take(at(80000), totals, line) && line.Fresh.Overflows == 1U && line.Totals.Underruns == 0U);
+    }
     return 0;
 }

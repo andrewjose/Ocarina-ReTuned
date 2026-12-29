@@ -5,6 +5,7 @@
 // to the next) and how often the audio output ran dry. Pure bookkeeping: the
 // renderer and the host print the lines.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 
@@ -105,6 +106,127 @@ class AudioUnderrunLog {
   private:
     Clock::time_point mNext{};
     uint64_t mReported = 0;
+    bool mStarted = false;
+};
+
+// What the audio output did since it opened. The ring's counters are in
+// frames; a callback is one request from the device for audio.
+struct AudioTotals {
+    uint64_t Underruns = 0;
+    uint64_t Overflows = 0;      // pushes that found the ring full
+    uint64_t DroppedFrames = 0;  // audio skipped by those pushes
+    uint64_t PushedFrames = 0;   // produced by the game
+    uint64_t RenderedFrames = 0; // asked for by the device
+    uint64_t ClippedSamples = 0; // produced at either rail
+    uint64_t Callbacks = 0;
+    uint64_t LateCallbacks = 0;  // came more than two periods after the last
+};
+
+// Written on the device's callback thread, read on the game thread. Counters
+// only: a reader may see one callback's values mixed with the next one's.
+class AudioSharedStats {
+  public:
+    // Every callback, with the time and the callback's nominal period. A late
+    // callback means the device got no audio for that long: with a small
+    // device buffer that is a dropout no counter of the ring can see.
+    void Callback(int64_t nowNanoseconds, int64_t periodNanoseconds) noexcept {
+        const int64_t last = mLastNanoseconds.exchange(nowNanoseconds, std::memory_order_relaxed);
+        mCallbacks.fetch_add(1, std::memory_order_relaxed);
+        if (last == 0 || nowNanoseconds <= last) return;
+        const int64_t gap = nowNanoseconds - last;
+        if (gap > 2 * periodNanoseconds) mLateCallbacks.fetch_add(1, std::memory_order_relaxed);
+        const uint32_t microseconds = static_cast<uint32_t>(std::min<int64_t>(gap / 1000, UINT32_MAX));
+        if (microseconds > mMaximumGapMicroseconds.load(std::memory_order_relaxed))
+            mMaximumGapMicroseconds.store(microseconds, std::memory_order_relaxed);
+    }
+    // The device was closed or paused on purpose: the next gap is not late.
+    void Restart() noexcept { mLastNanoseconds.store(0, std::memory_order_relaxed); }
+    void Ring(uint64_t overflows, uint64_t dropped, uint64_t pushed, uint64_t rendered, uint64_t clipped) noexcept {
+        mOverflows.store(overflows, std::memory_order_relaxed);
+        mDroppedFrames.store(dropped, std::memory_order_relaxed);
+        mPushedFrames.store(pushed, std::memory_order_relaxed);
+        mRenderedFrames.store(rendered, std::memory_order_relaxed);
+        mClippedSamples.store(clipped, std::memory_order_relaxed);
+    }
+    AudioTotals Read() const noexcept {
+        AudioTotals totals;
+        totals.Overflows = mOverflows.load(std::memory_order_relaxed);
+        totals.DroppedFrames = mDroppedFrames.load(std::memory_order_relaxed);
+        totals.PushedFrames = mPushedFrames.load(std::memory_order_relaxed);
+        totals.RenderedFrames = mRenderedFrames.load(std::memory_order_relaxed);
+        totals.ClippedSamples = mClippedSamples.load(std::memory_order_relaxed);
+        totals.Callbacks = mCallbacks.load(std::memory_order_relaxed);
+        totals.LateCallbacks = mLateCallbacks.load(std::memory_order_relaxed);
+        return totals;
+    }
+    // The longest gap between two callbacks since the last call.
+    uint32_t TakeMaximumGapMicroseconds() noexcept { return mMaximumGapMicroseconds.exchange(0, std::memory_order_relaxed); }
+
+  private:
+    std::atomic<int64_t> mLastNanoseconds{0};
+    std::atomic<uint64_t> mOverflows{0}, mDroppedFrames{0}, mPushedFrames{0}, mRenderedFrames{0}, mClippedSamples{0};
+    std::atomic<uint64_t> mCallbacks{0}, mLateCallbacks{0};
+    std::atomic<uint32_t> mMaximumGapMicroseconds{0};
+};
+inline AudioSharedStats AudioOutputStats;
+
+// One RETUNED_AUDIO line: the totals, what is new since the last line and the
+// measured rates over that time.
+struct AudioLine {
+    AudioTotals Totals;
+    AudioTotals Fresh;
+    double Seconds = 0.0;
+    double ProducedHz = 0.0; // 32728.5 when the game runs at full speed
+    double ConsumedHz = 0.0; // 32728 by the device's own clock
+};
+
+// A line every ten seconds while something went wrong (an underrun, an
+// overflow, a late callback, a clipped sample), otherwise one a minute for
+// the rates.
+class AudioStatsLog {
+  public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr std::chrono::seconds kInterval{10};
+    static constexpr std::chrono::seconds kQuietInterval{60};
+
+    bool Take(Clock::time_point now, const AudioTotals& totals, AudioLine& line) noexcept {
+        if (!mStarted) {
+            mStarted = true;
+            mNext = now + kInterval;
+            mLastLine = now;
+            mReported = totals;
+            return false;
+        }
+        if (now < mNext) return false;
+        mNext = now + kInterval;
+        const bool moved = totals.Underruns != mReported.Underruns || totals.Overflows != mReported.Overflows ||
+                           totals.LateCallbacks != mReported.LateCallbacks ||
+                           totals.ClippedSamples != mReported.ClippedSamples;
+        if (!moved && now - mLastLine < kQuietInterval) return false;
+        // A counter that restarted (a new audio device) reports its own count.
+        const auto fresh = [](uint64_t current, uint64_t reported) {
+            return current >= reported ? current - reported : current;
+        };
+        line.Totals = totals;
+        line.Fresh.Underruns = fresh(totals.Underruns, mReported.Underruns);
+        line.Fresh.Overflows = fresh(totals.Overflows, mReported.Overflows);
+        line.Fresh.DroppedFrames = fresh(totals.DroppedFrames, mReported.DroppedFrames);
+        line.Fresh.PushedFrames = fresh(totals.PushedFrames, mReported.PushedFrames);
+        line.Fresh.RenderedFrames = fresh(totals.RenderedFrames, mReported.RenderedFrames);
+        line.Fresh.ClippedSamples = fresh(totals.ClippedSamples, mReported.ClippedSamples);
+        line.Fresh.Callbacks = fresh(totals.Callbacks, mReported.Callbacks);
+        line.Fresh.LateCallbacks = fresh(totals.LateCallbacks, mReported.LateCallbacks);
+        line.Seconds = std::chrono::duration<double>(now - mLastLine).count();
+        line.ProducedHz = line.Seconds > 0.0 ? static_cast<double>(line.Fresh.PushedFrames) / line.Seconds : 0.0;
+        line.ConsumedHz = line.Seconds > 0.0 ? static_cast<double>(line.Fresh.RenderedFrames) / line.Seconds : 0.0;
+        mReported = totals;
+        mLastLine = now;
+        return true;
+    }
+
+  private:
+    Clock::time_point mNext{}, mLastLine{};
+    AudioTotals mReported;
     bool mStarted = false;
 };
 

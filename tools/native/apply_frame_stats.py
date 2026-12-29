@@ -62,7 +62,7 @@ def apply(root):
          '            mRetunedFrameStats.Waits.Coverage(std::chrono::duration<double, std::milli>(\n'
          '                std::chrono::steady_clock::now() - retunedCoverageStart).count());\n')
 
-    # Host: the audio output's underruns.
+    # Host: what the audio output did.
     frame = Path(root) / 'tools/oot3d/native_game_runtime/oot3d_native_a32_window_frame.cpp'
     edit(frame, '#include "fast/renderer3ds/pica_surface_debug.h"',
          '#include "fast/renderer3ds/pica_surface_debug.h"\n#include "fast/renderer3ds/retuned_frame_stats.h"')
@@ -72,12 +72,26 @@ def apply(root):
          '    phaseTiming.AudioOutputSeconds += SecondsSince(audioOutputStart);\n'
          '  }\n'
          '  if (!launch.DisableAudio && audioPlayer != nullptr && audioPlayer->IsInitialized()) {\n'
-         '    // ReTuned: crackle shows as underruns of the output buffer.\n'
-         '    static Retuned::AudioUnderrunLog retunedUnderruns;\n'
-         '    const uint64_t underruns = audioPlayer->OutputUnderruns();\n'
-         '    uint64_t fresh = 0;\n'
-         '    if (retunedUnderruns.Take(std::chrono::steady_clock::now(), underruns, fresh))\n'
-         '      std::fprintf(stderr, "RETUNED_AUDIO underruns=%llu new=%llu buffered_frames=%d\\n",\n'
-         '                   static_cast<unsigned long long>(underruns), static_cast<unsigned long long>(fresh),\n'
-         '                   static_cast<int>(audioPlayer->Buffered()));\n'
+         '    // ReTuned: crackle in numbers. Underruns and overflows are the ring\'s, late\n'
+         '    // callbacks the device\'s; the rates show a drift between the two clocks.\n'
+         '    static Retuned::AudioStatsLog retunedAudio;\n'
+         '    Retuned::AudioTotals totals = Retuned::AudioOutputStats.Read();\n'
+         '    totals.Underruns = audioPlayer->OutputUnderruns();\n'
+         '    Retuned::AudioLine line;\n'
+         '    if (retunedAudio.Take(std::chrono::steady_clock::now(), totals, line))\n'
+         '      std::fprintf(stderr,\n'
+         '                   "RETUNED_AUDIO underruns=%llu new=%llu buffered_frames=%d overflows=%llu new_overflows=%llu "\n'
+         '                   "dropped_frames=%llu late_callbacks=%llu new_late=%llu max_gap_ms=%.1f clipped_samples=%llu "\n'
+         '                   "new_clipped=%llu seconds=%.1f produced_hz=%.1f consumed_hz=%.1f\\n",\n'
+         '                   static_cast<unsigned long long>(line.Totals.Underruns),\n'
+         '                   static_cast<unsigned long long>(line.Fresh.Underruns), static_cast<int>(audioPlayer->Buffered()),\n'
+         '                   static_cast<unsigned long long>(line.Totals.Overflows),\n'
+         '                   static_cast<unsigned long long>(line.Fresh.Overflows),\n'
+         '                   static_cast<unsigned long long>(line.Fresh.DroppedFrames),\n'
+         '                   static_cast<unsigned long long>(line.Totals.LateCallbacks),\n'
+         '                   static_cast<unsigned long long>(line.Fresh.LateCallbacks),\n'
+         '                   Retuned::AudioOutputStats.TakeMaximumGapMicroseconds() / 1000.0,\n'
+         '                   static_cast<unsigned long long>(line.Totals.ClippedSamples),\n'
+         '                   static_cast<unsigned long long>(line.Fresh.ClippedSamples), line.Seconds, line.ProducedHz,\n'
+         '                   line.ConsumedHz);\n'
          '  }\n')
