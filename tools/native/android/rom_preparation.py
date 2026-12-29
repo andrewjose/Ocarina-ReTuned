@@ -23,6 +23,31 @@ from rom_setup import RomSetup, SetupCancelled, SetupError, digest, load_module,
 
 MIB = 1024 * 1024
 COMPILER_MEMORY = 1024 * MIB
+# The compiler command and the object-cache identity are built from the same
+# lists, so they cannot drift apart. The default must stay exactly as shipped:
+# every device reuses objects compiled under this identity.
+TITLE_OPTIMIZATION = ('-O1',)
+# Opt-in. Tune-only: no instruction outside the ARMv8.0 baseline is emitted.
+# Larger -O2 functions need more compiler memory, so fewer run at once.
+TITLE_OPTIMIZATION_O2 = ('-O2', '-mtune=cortex-a76')
+TITLE_O2_MEMORY = COMPILER_MEMORY * 3 // 2
+TITLE_O2_MARKER = 'retuned_title_o2.on'
+TITLE_FLAGS = ('-g0', '-fPIC', '-fvisibility=hidden', '-fvisibility-inlines-hidden',
+               '-ffp-contract=off', '-fexceptions')
+
+
+def title_o2_requested(profile_root, environment=None):
+    """An empty marker file beside the saves, or RETUNED_TITLE_O2=1, selects -O2."""
+    if (os.environ if environment is None else environment).get('RETUNED_TITLE_O2') == '1':
+        return True
+    try:
+        return profile_root is not None and (Path(profile_root) / TITLE_O2_MARKER).is_file()
+    except OSError:
+        return False
+
+
+def title_flags(o2=False):
+    return [*(TITLE_OPTIMIZATION_O2 if o2 else TITLE_OPTIMIZATION), *TITLE_FLAGS]
 
 
 def memory_snapshot():
@@ -48,11 +73,11 @@ def process_activity(pid):
         return {'cpu_ticks': None, 'resident_bytes': None, 'state': 'unknown'}
 
 
-def compilation_workers(cpu_count, total, available, requested=4):
+def compilation_workers(cpu_count, total, available, requested=4, per_worker=COMPILER_MEMORY):
     """Keep small devices serial; cap the foreground compiler at four workers."""
     reserve = max(768 * MIB, total // 8)
     budget = max(0, min(available - reserve, total * 2 // 5))
-    return max(1, min(4, max(1, cpu_count or 1), requested, budget // COMPILER_MEMORY))
+    return max(1, min(4, max(1, cpu_count or 1), requested, budget // per_worker))
 
 
 class CompilationCancellation:
@@ -264,6 +289,9 @@ class AndroidRomSetup(RomSetup):
         sources.append(self.asset('engine/tools/oot3d/native_game_runtime/triaevum_title_whole_aot_plugin.cpp'))
         objects = [build / (str(number) + '.o') for number in range(len(sources))]
         cache = getattr(self, 'cache', None)
+        o2 = title_o2_requested(getattr(self, 'profile_root', None))
+        flags = title_flags(o2)
+        per_worker = TITLE_O2_MEMORY if o2 else COMPILER_MEMORY
         compiler_identity = None
         if cache is not None:
             compiler_identity = fingerprint({'format': 'retuned-android-objects-v1',
@@ -271,14 +299,13 @@ class AndroidRomSetup(RomSetup):
                 'include_directories': specification['include_directories'],
                 'defines': ['OOT3D_NATIVE_GENERATED_WHOLE_AOT=1'],
                 'headers': {p.name: digest(p) for p in generated.glob('*.h')},
-                'flags': ['aarch64-linux-android29', 'c++20', '-O1', '-g0', '-fPIC',
-                          '-fvisibility=hidden', '-fvisibility-inlines-hidden', '-ffp-contract=off', '-fexceptions']})
+                'flags': ['aarch64-linux-android29', 'c++20', *flags]})
 
         total_memory, available = memory_snapshot()
-        workers = compilation_workers(os.cpu_count(), total_memory, available, self.jobs)
+        workers = compilation_workers(os.cpu_count(), total_memory, available, self.jobs, per_worker)
         self.compilation_statistics = {'workers': workers, 'units': len(sources),
             'available_bytes': available, 'physical_bytes': total_memory,
-            'bytes_per_worker': COMPILER_MEMORY, 'reused_units': 0}
+            'bytes_per_worker': per_worker, 'reused_units': 0, 'optimization': flags[0]}
         self.module_cache_key = None
         if cache is not None:
             self.module_cache_key = fingerprint({'format': 'retuned-android-module-v1',
@@ -292,7 +319,8 @@ class AndroidRomSetup(RomSetup):
                 self.compilation_statistics['reused_units'] = len(sources)
                 self.checkpoint('compiling', 'Reusing the verified native game module on this device…', len(sources), len(sources))
                 return library
-        self.checkpoint('compiling', f'Building native game module: 0 of {len(sources)} ({workers} at a time)...', 0, len(sources))
+        label = 'native game module at -O2' if o2 else 'native game module'
+        self.checkpoint('compiling', f'Building {label}: 0 of {len(sources)} ({workers} at a time)...', 0, len(sources))
         cancellation = CompilationCancellation(self.cancel)
         original_cancel, self.cancel = self.cancel, cancellation
         def compile_one(number):
@@ -306,8 +334,7 @@ class AndroidRomSetup(RomSetup):
             command = [self.compiler, '--target=aarch64-linux-android29',
                 '--sysroot=' + str(self.asset(specification['sysroot'])),
                 '-resource-dir=' + str(self.asset(specification['resource_directory'])),
-                '-std=c++20', '-O1', '-g0', '-fPIC', '-fvisibility=hidden',
-                '-fvisibility-inlines-hidden', '-ffp-contract=off', '-fexceptions',
+                '-std=c++20', *flags,
                 '-DOOT3D_NATIVE_GENERATED_WHOLE_AOT=1', '-c', source, '-o', target]
             for include in includes:
                 command += ['-I', include]
@@ -339,7 +366,7 @@ class AndroidRomSetup(RomSetup):
                             if future.result():
                                 self.compilation_statistics['reused_units'] += 1
                             completed += 1
-                            self.checkpoint('compiling', f'Building native game module: {completed} of {len(sources)} ({workers} at a time)...', completed, len(sources))
+                            self.checkpoint('compiling', f'Building {label}: {completed} of {len(sources)} ({workers} at a time)...', completed, len(sources))
                 except BaseException:
                     cancellation.stop.set()
                     for future in active:
