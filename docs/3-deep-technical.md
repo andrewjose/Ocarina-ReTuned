@@ -2,9 +2,9 @@
 
 Level 3 of 3, for graphics developers and reverse engineers. Other levels: [1-overview.md](1-overview.md), [2-engineer.md](2-engineer.md).
 
-Sourcing: every address, line reference and number below is taken from `REPORT.md`, `RESUME.md` or the patches in the parent folder (`E:\Projects\Ocarina ReTuned Stutter Study\`). Where something is not in those inputs it says so. Line references are the report's, against the pinned commits below; I did not re-verify them against the upstream trees.
+Sourcing: for st1 and st2 (sections 1 to 9a), every address, line reference and number is taken from `REPORT.md`, `RESUME.md` or the patches in the study folder on Andrew's PC (`E:\Projects\Ocarina ReTuned Stutter Study\`). Line references there are the report's, against the pinned commits below, and were not re-verified against the upstream trees. Section 9b (st3) is written from this repository's sources and commit messages; its engine line numbers are omitted because the edits are anchored on text, not on lines.
 
-**Status: static study plus patches; current test build v1.0.0-st2 (st1 + log export, section 9a). Never run on a device.** See "Verified / not verified".
+**Status.** st1 was run once on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, stutter remained, no preparation noticed, possibly new audio crackle; **no log exists**. st2 was never run. **st3 (this branch, section 9b) has not been built by CI or run on a device.** See "Verified / not verified".
 
 ## 0. Identity
 
@@ -15,8 +15,9 @@ Sourcing: every address, line reference and number below is taken from `REPORT.m
 | Also read | TriAevum `main` `672d13f15cb336bc7651c861d23cf45924a9f936` (2026-11-12): no upstream fix |
 | Fork | `github.com/andrewjose/Ocarina-ReTuned`, branch `stutter-patches`, commit `ed70ac3f23ea3b6bd3df3da346b1c048e8003818` = main `508dc8e` + 3 patches + `remaining-hosts.yml` game-patch condition relaxed |
 | st2 | branch `stutter-patches-st2`, build commit `1cb7eda36c5908d5f5e3edf49cc44f0c5f8fb44b` = `ed70ac3` + `log-export.patch` (one file, `tools/native/android/StartupDiagnostics.java`, +132 lines). Later commits on the branch are docs only |
-| Test artifact | `Ocarina-ReTuned-stutterfix-signed` (`Ocarina-ReTuned-stutterfix-signed.apk`), never installed. st2 SHA-256 `69577d68286b0e299927ebc218f35b66e52dde53a79d03b36059ff8a0da1afc2`; st1 SHA-256 `71462774c5d5a8542c1a63bb335f0bc2b662c09ca10fc04e94d7eb8c4534b212` |
-| Target device | Retroid Pocket Flip 2, Snapdragon 865 / Adreno 650, Turnip, package `io.github.otpr26.ocarinaretuned` |
+| st3 | local commits on top of the st2 branch (`63acd9a`): eleven commits `6578354`..`bed39c8`, then `52676b8` "Make the test switches conclusive", then the commit that updates these docs. Not pushed, no CI run, no APK |
+| Test artifact | `Ocarina-ReTuned-stutterfix-signed` (`Ocarina-ReTuned-stutterfix-signed.apk`). st1 was installed and run once; st2 never. st2 SHA-256 `69577d68286b0e299927ebc218f35b66e52dde53a79d03b36059ff8a0da1afc2`; st1 SHA-256 `71462774c5d5a8542c1a63bb335f0bc2b662c09ca10fc04e94d7eb8c4534b212` |
+| Target device | Snapdragon 865 / Adreno 650 with a Turnip driver (the study named a Retroid Pocket Flip 2; the st1 run used the TurnipZ driver build), package `io.github.otpr26.ocarinaretuned` |
 | Upstream symptom source | GitHub issue #56 (task brief only; the page could not be fetched, so whether the hitch returns after a restart is unconfirmed) |
 
 `TriAevum:` paths below are in the second repo, `ReTuned:` in the first. `r3ds/` = `runtime/three_ds_recomp/`.
@@ -56,7 +57,7 @@ PCM is pushed once per guest frame from the frame loop (`TriAevum: tools/oot3d/n
 
 - Textures: native 3DS textures decoded and uploaded synchronously on first use (`r3ds/src/fast/backends/gfx_vulkan_pica_textures.cpp:536-566`), small, content-hashed in memory; custom packs load on a worker (`r3ds/src/fast/oot3d/azahar_texture_pack.cpp:528, 912`). Matches reports that texture packs make no difference.
 - Driver loading: `adrenotools_open_libvulkan(..., ADRENOTOOLS_DRIVER_CUSTOM, ...)`, no redirect or env changes (`ReTuned: tools/native/android/driver_custom.cpp:5-11`, `driver_loader.cpp:27-44`).
-- Hot path: per-draw cost on a hit is hashing and map lookups. Preparation worker priority is lowered on Windows only (`pica_preparation_queue.cpp:108-113`), so no priority inversion on Android.
+- Hot path: per-draw cost on a hit is hashing and map lookups. Preparation worker priority is lowered on Windows only (`pica_preparation_queue.cpp:108-113`), so no priority inversion on Android. (st3 lowers it on Android too, section 9b.3; a draw that still blocks then waits for a nice-8 thread, which is acceptable only because async mode makes such waits the exception.)
 
 ## 5. Why the vertex family is title-derived and how B regenerates it
 
@@ -90,7 +91,8 @@ Applies to `508dc8e`. Files: `tools/frontend/apply_mobile_lifecycle.py`, `tools/
 - When the mobile lifecycle gate idles the GPU for backgrounding (`WaitForIdle`), it writes inline. The hook is installed from both scripts so run order does not matter.
 - `Shutdown()` joins the checkpoint thread before the existing final store.
 - Log: `RETUNED_PIPELINE_CACHE_CHECKPOINT nri_bytes=... vulkan_bytes=...` on stderr.
-- Limits: relies on Vulkan pipeline caches being internally synchronised (default; upstream already shares the NRI cache across preparation threads; NRI source at `4b485316` was not read, assumed default flags). A kill mid-write can leave a `*.tmp` in the cache folder. The background write runs on the SDL-event-delivery thread and may take tens of ms for a large cache. Up to 30 s of new pipelines can be lost on a foreground hard kill.
+- **st3 timing** (`tools/native/pipeline_cache_schedule.h`, `Retuned::CheckpointSchedule`): `kInterval` 120 s between writes, and only once no pipeline was created for `kQuiet` 5 s, but never later than `kLatest` 300 s after unsaved pipelines appeared. A check that finds nothing new does not restart the interval. The forced write on backgrounding is unchanged. The checkpoint thread lowers its priority like the preparation threads, and the log line gains `ms=`.
+- Limits: relies on Vulkan pipeline caches being internally synchronised (default; upstream already shares the NRI cache across preparation threads; NRI source at `4b485316` was not read, assumed default flags). A kill mid-write can leave a `*.tmp` in the cache folder. The background write runs on the SDL-event-delivery thread and may take tens of ms for a large cache. Up to 30 s of new pipelines could be lost on a foreground hard kill in st1 and st2; with st3's schedule up to 5 minutes.
 
 ## 8. Patch 2: `learned-vertex-family.patch`
 
@@ -129,13 +131,15 @@ When full, the oldest loaded entry is evicted. Stale entries (different game rev
 
 ### 8.2 Switches and fallbacks
 
-- Kill switch: empty file `retuned_vertex_family.off` in the cache folder; or env `RETUNED_VERTEX_FAMILY=0` (the patch reads `RETUNED_VERTEX_FAMILY`; only `0` is documented in the report).
-- Attempts file `retuned_vertex_family.attempts`, keyed per compiler and driver. `kMaximumAttempts = 3`: after three preparations that did not finish, the family is disabled for that pair (`state=disabled reason=preparation_unfinished`). Delete the file to retry.
+- Kill switch: empty file `retuned_vertex_family.off` in the cache folder (st3: also the "Prepare shaders on first launch" test option, section 9b.5); or env `RETUNED_VERTEX_FAMILY=0` (the patch reads `RETUNED_VERTEX_FAMILY`; only `0` is documented in the report).
+- Attempts file, keyed per compiler and driver (`<hash of compiler contract>-<vendorID>-<deviceID>-<driverVersion>`), content `<count> <key>`.
+  - st1 and st2: `retuned_vertex_family.attempts`, `kMaximumAttempts = 3`; a run with a failed part also left its count standing.
+  - st3: `retuned_vertex_family_v2.attempts`, `kMaximumAttempts = 5`. The count is incremented when a preparation begins and the file is removed when one reaches its end, whatever its parts' results, so it counts only runs cut short. A failed part is excluded from what draws may link (`state=part_failed`). At the limit: `state=disabled reason=preparation_unfinished attempts=N`, then `state=off reason=attempts`. Setting the test option either way deletes the file; the one-shot cache clear deletes both names.
 - No file, bad file, wrong compiler, no pipeline libraries, non-hybrid mode: no change from stock. Part list cannot be built: `state=rejected`, no change.
 
 ### 8.3 Log lines (session 1/2 expectations)
 
-`TRIAEVUM_SHADER_PREPARATION mode=hybrid ... libraries=1` (precondition); `RETUNED_VERTEX_FAMILY state=learned programs=N stored=1`; `state=loaded programs=N`, `state=preparing`, `TRIAEVUM_NATIVE_PROGRAM_PREPARATION_END parts=M failures=0 ns=T`, `state=prepared failures=0`; `TRIAEVUM_HYBRID_PREPARATION ... uber_draws=U completed_draws=C max_complete_ms=X` at clean exit (success: U > 0 and C, X far below an unpatched session); `uber_unavailable=a/b/c/d/e/f` where b (`VertexNotBuiltIn`) should fall to near zero.
+`TRIAEVUM_SHADER_PREPARATION mode=hybrid ... libraries=1` (precondition); `RETUNED_VERTEX_FAMILY state=learned programs=N stored=1`; `state=loaded programs=N attempts=K` (st3 adds `attempts`), `state=preparing`, `TRIAEVUM_NATIVE_PROGRAM_PREPARATION_END parts=M failures=0 ns=T`, `state=prepared failures=0`; `TRIAEVUM_HYBRID_PREPARATION ... uber_draws=U completed_draws=C max_complete_ms=X` at clean exit (success: U > 0 and C, X far below an unpatched session); `uber_unavailable=a/b/c/d/e/f` where b (`VertexNotBuiltIn`) should fall to near zero.
 
 ## 9. Patch 3: `first-session-vertex-family.patch`
 
@@ -157,9 +161,9 @@ Meaning of the six `uber_unavailable` slots (from the report): first = no parame
 
 Other seed log lines: `RETUNED_VERTEX_FAMILY state=generated binaries= rejected= sources=`, `state=not_generated reason=`, `state=seeded sources= compiled= failed= programs= ms=`, `state=seed_compile_failed reason=`.
 
-## 9a. st2: `log-export.patch`
+## 9a. st2: `log-export.patch` (reworked in st3)
 
-Applies after the three patches. Only `ReTuned: tools/native/android/StartupDiagnostics.java` changes (nested class `LogExport`, lines 241-370 at `1cb7eda`; called from `onCreate`, line 70). SDK levels from `TriAevum: ports/android/app/build.gradle.kts:10-14`: minSdk 29, targetSdk 35.
+The paragraphs below describe the export as of st3 (`a5d1dc6`); where st2 differed it says so. Line numbers are st2's (`1cb7eda`). Only `ReTuned: tools/native/android/StartupDiagnostics.java` changes (nested class `LogExport`, lines 241-370 at `1cb7eda`; called from `onCreate`, line 70). SDK levels from `TriAevum: ports/android/app/build.gradle.kts:10-14`: minSdk 29, targetSdk 35.
 
 **stderr, not logcat (proven by code).** `InitializeAndroidGameHost()` changes directory to the external files dir and runs `freopen("logs/native-stdout.log", "w", stdout)` and `freopen("logs/native-stderr.log", "w", stderr)`, then sets stderr unbuffered and stdout line buffered (`TriAevum: ports/android/runtime/android_host.cpp`). `RETUNED_*` and `TRIAEVUM_*` lines written with `fprintf(stderr, ...)` therefore go to the file and not to logcat. Mode `"w"` truncates at every game start.
 
@@ -170,13 +174,22 @@ Applies after the three patches. Only `ReTuned: tools/native/android/StartupDiag
 | Main process start | `*-previous.log` | none | Header also records the previous session's driver and Vulkan strings, read before `onCreate` clears them |
 | Last visible activity stopped | current `*.log` | 1500 ms | Skipped if that activity is finishing or changing configuration (line 264). A second one in the same process deletes the first |
 
-**File layout.** `Download/ReTuned/ReTuned-log-<yyyyMMdd-HHmmss>.txt`, UTF-8, device local time: header; `report()`; `===== RETUNED_PREPARATION_STATS =====` (lines filtered from the stderr tail); `===== native-stderr<suffix> =====`; `===== native-stdout<suffix> =====`; `===== logcat =====` (`logcat -d -v threadtime`; without `READ_LOGS` this returns only the app's own UID). stderr, stdout and logcat are each limited to the last 1 MiB, so a file is about 3 MiB plus the report at most. Early lines (`TRIAEVUM_NRI_GPL_CAPABILITY`, `TRIAEVUM_SHADER_PREPARATION`, `state=seeded`) drop out if stderr exceeds 1 MiB; use the raw file then.
+**File layout (st3).** `Download/ReTuned/ReTuned-log-<yyyyMMdd-HHmmss>.txt`, UTF-8, device local time, written straight to the output stream:
+
+1. header and `report()`;
+2. `===== KEY LINES (first 150 and last 250 per log) =====`: lines of the native logs that start with `RETUNED_`, `TRIAEVUM_VULKAN_DEVICE`, `TRIAEVUM_NRI_GPL_CAPABILITY`, `TRIAEVUM_NRI_GPL_ABI`, `TRIAEVUM_NRI_PIPELINE_LIBRARIES`, `TRIAEVUM_NRI_PIPELINE_CREATE_FAILED`, `TRIAEVUM_PIPELINE_PREPARE_THREADS`, `TRIAEVUM_SHADER_PREPARATION`, `TRIAEVUM_NATIVE_PROGRAM_PREPARATION`, `TRIAEVUM_INITIAL_PREPARATION`, `TRIAEVUM_HYBRID_PREPARATION`, `TRIAEVUM_PASS_ARTIFACT_MISS` (and the rest of the `KEYS` array in `LogExport`); `KEY_FIRST = 150` and `KEY_LAST = 250` per log with the number left out in between, each line cut at `KEY_WIDTH = 2048`;
+3. `===== native-stderr<suffix> =====` and `===== native-stdout<suffix> =====`: each log is read once, as bytes. Up to `HEAD + TAIL` (256 KiB + 1 MiB) it is copied whole; a larger one keeps both ends, cut on line ends, with the omitted byte count marked;
+4. `===== logcat =====` last (`logcat -d -v threadtime`; without `READ_LOGS` only the app's own UID), limited to 4000 lines and 1 MiB, and the process is stopped after 5 s.
+
+Every new `RETUNED_*` line of st3 is therefore in KEY LINES without further changes. st2 instead kept only the last 1 MiB of each log and summarised only `RETUNED_PREPARATION_STATS`, so early lines (`TRIAEVUM_NRI_GPL_CAPABILITY`, `TRIAEVUM_SHADER_PREPARATION`, `state=seeded`) dropped out of long sessions.
+
+The launch export waits 0.5 s (so the report includes how the previous session ended) and is skipped when the previous session's logs and failure text are the same as at the last launch export (`STAMP = "log_export_stamp"`).
 
 **Write path.** `MediaStore.Downloads` insert with `IS_PENDING=1`, write, update to `IS_PENDING=0`; the row is deleted if either step throws. No storage permission is needed for an app's own rows on API 29+. If the process dies in between, a hidden pending item remains, which the system expires.
 
-**Pruning.** Query `owner_package_name = <this package> AND relative_path = 'Download/ReTuned/' AND _display_name LIKE 'ReTuned-log-%'`, newest name first, delete from the sixth on. Other apps' and the user's own files cannot match the owner condition. Files left from before an uninstall lose their owner and are never pruned.
+**Pruning.** Query `owner_package_name = <this package> AND relative_path = 'Download/ReTuned/' AND _display_name LIKE 'ReTuned-log-%'`, newest name first, delete from the thirteenth on (`KEEP = 12`; st2: sixth). Other apps' and the user's own files cannot match the owner condition. Files left from before an uninstall lose their owner and are never pruned.
 
-**Fallback.** If the MediaStore path throws, the same text is written to `Android/data/io.github.otpr26.ocarinaretuned/files/logs/ReTuned-log-*.txt`, newest five kept, with a warning under logcat tag `ReTunedLog`.
+**Fallback.** If the MediaStore path throws, the same text is written to `Android/data/io.github.otpr26.ocarinaretuned/files/logs/ReTuned-log-*.txt`, newest `KEEP` kept, with a warning under logcat tag `ReTunedLog`.
 
 **Threading and failure.** The renames run on the main thread; reading, logcat and writing run on a `retuned-log` thread, one export at a time. `launched()`, `start()` and the thread body catch `Throwable`.
 
@@ -184,9 +197,134 @@ Applies after the three patches. Only `ReTuned: tools/native/android/StartupDiag
 
 **Known limits (code review, not observed on a device).**
 - `RETUNED_PREPARATION_STATS` is only printed when pipelines were created since the last checkpoint (`pipeline_cache_checkpoint.inc`), so the last line can be older than the moment of export. `TRIAEVUM_HYBRID_PREPARATION` still needs a clean exit.
-- Every main-process start exports, including restarts after a driver or randomizer change and launches where the game is never started (which export the same `-previous` logs again). Together with the background file that uses up the five slots in two to three sessions.
+- st2: every main-process start exported, including launches where the game is never started, which used up its five slots in two to three sessions. st3 skips an unchanged launch export and keeps 12.
 - Opening a screen that lives in another process (for example the driver picker) can count as "sent to background" and trigger an export.
 - Swiping the app away within the 1.5 s delay loses the background file; the next launch covers that session.
+
+## 9b. st3
+
+Thirteen commits on top of st2. All renderer state added is in members of `GfxRenderingAPIVulkan` prefixed `mRetuned`; all policy that can live without renderer types is in a header with a unit test.
+
+| Commit | Subject | Main files (`ReTuned: tools/native/` unless noted) |
+|---|---|---|
+| `6578354` | Show and explain shader preparation | `vertex_family.h/.inc`, `vertex_family_note.inc`, `apply_vertex_family.py` |
+| `d2c8a48` | Compile shaders in the background and skip the draw until ready | `async_shaders.h/.inc`, `apply_async_shaders.py` |
+| `d986c31` | Measure frames, shader waits and audio underruns | `frame_stats.h/.inc`, `apply_frame_stats.py` |
+| `8c0799a` | Keep background shader and cache work away from game and audio threads | `pipeline_cache_schedule.h`, `apply_pipeline_cache_checkpoint.py` |
+| `c852ac9` | Add test switches to the settings panel | `tools/frontend/test_switches.h`, `panel_draw.cpp.inc` |
+| `a5d1dc6` | Keep startup lines and key results in the exported log | `android/StartupDiagnostics.java` (section 9a) |
+| `158a498` | Optional: build the game code on the device at -O2 | `android/rom_preparation.py` |
+| `ddd71a8` | Tune the engine build for Cortex-A76 class cores | `.github/workflows/android-native-host.yml` |
+| `c072633` | Optional: keep game and render threads on the fast cores | `android/big_cores.h`, `apply_big_cores.py` |
+| `ebdc1c3` | Skip once and cross-fade when the audio ring overflows | `audio/pcm_buffer.h` |
+| `bed39c8` | Log overflows, late device callbacks, clipping and audio rates | `audio/SDLAudioPlayer.cpp`, `frame_stats.h` |
+| `52676b8` | Make the test switches conclusive | `shader_cache_clear.h`, `apply_shader_cache_clear.py`, `test_switches.h`, `frame_stats.*`, `async_shaders.*` |
+| (next) | Update the docs for st3 | `docs/` |
+
+### 9b.0 Why: the st1 run
+
+One run, Snapdragon 865, TurnipZ: no improvement, stutter as before, no preparation noticed, possibly new audio crackle, no log. Leading explanations, **none proven**:
+
+1. *Preparation unseen.* While `RetunedFrontend::StartupVisible`, `RunFrame` returns before `preparationScreen` is consulted (`oot3d_native_a32_window_frame.cpp`, the `NativeFrontendEnabled && StartupVisible` branch precedes `HoldsGuest`). The learned family's parts are prepared by threads started in window setup, so the work would run behind the start menu, and st1 drew nothing about it. Whether it had finished when play began is unknown; `RetunedUberPartsPrepared` refuses to link a learned-family program until `mStartupPreparedParts >= mStartupParts`, so draws before that point wait exactly as without a family.
+2. *Disabled by its own counter.* st1's limit was 3 and its count also stood after a run with a failed part.
+3. *Off or empty.* `LoadRetunedVertexFamily` returns early for mode other than hybrid/uber, no pipeline libraries, no cache directory, no compiler identity; the seed can produce nothing; the part list can be rejected. st1 logged only some of these.
+
+Independent of all three, the first `uber_unavailable` slot (no parametric program) keeps a share of draws on the waiting path.
+
+### 9b.1 Async mode (`async_shaders.h`, `async_shaders.inc`)
+
+**Hook.** In `SubmitPicaDraw`, at `if (selectedPipeline == nullptr) {` immediately before `AdoptNativePicaProgram(shaderIt->second, true)`, i.e. where a draw with neither a ready specialised pipeline nor an always-available one would complete on the render thread: `if (RetunedSkipPendingDraw(draw, shaderIt->second, retunedPendingPipeline, nativeMemoryOnly, renderTarget)) return true;`. Everything `SubmitPicaDraw` did before that point (composition order, textures, the render target and its anchors, temporal history) stays as for a drawn draw; nothing after it (geometry upload, uniforms, descriptors, render pass, scene record) has begun. For a skipped opaque-world draw the function still records what later passes of the frame read from a drawn one: the grass-target flag (`mGrassWorldTargetsThisFrame`) and the camera samples (`SampleView`, `SampleProjection`).
+
+**What "pending" is.** Either the specialised attempt returned `specializedPending` (its pipeline id is remembered in `retunedPendingPipeline`), or the program itself still has a `Preparation` and the mode is not `Uber`. The outline coverage pipeline, which upstream acquires blocking after the draw's uploads, is requested in the background at selection time and counts as pending too.
+
+**Preconditions** (`ConfigureRetunedAsyncShaders`, at the end of device initialisation): `mPreparationQueue` exists, `mNriPicaPipelineBridge.OwnedDrawsEnabled()`, mode `Complete` or `Hybrid`. Otherwise `state=off reason=no_queue|no_owned_draws|mode`. Switch resolution (`ResolveSwitch`): marker file `retuned_async_shaders.off` wins (`reason=switch`), then `RETUNED_ASYNC_SHADERS=0|1` (`reason=env`), then the platform default: on for `__ANDROID__` (`reason=default`), off elsewhere (`reason=platform`).
+
+**Eligibility** (`Classify(DrawFacts)`; the enum order is the order of the `ineligible_by_reason` slots):
+
+| Slot | `Reason` | Not skipped because |
+|---|---|---|
+| 0 | `Eligible` | (skipped) |
+| 1 | `NotPending` | nothing in the background would ever make it ready |
+| 2 | `NativeMemory` | replayed into guest memory, which the guest reads back |
+| 3 | `FragmentOperation` | `FragmentOperationMode != 0`: writes shadow or gas data |
+| 4 | `NotScene` | `CompositionDomain` is not `Scene` |
+| 5 | `Layer` | layer unknown (0) or UI (4 and above); eligible: 1 opaque world, 2 transparent world, 3 atmosphere |
+| 6 | `NoColorWrite` | `(ColorWriteMask & 7) == 0`: depth or alpha only, later draws read what it leaves |
+| 7 | `StencilWrite` | stencil test enabled with a write mask |
+| 8 | `ProjectedShadow` | `Composition.NativeProjectedShadow` |
+| 9 | `OffscreenTarget` | not `Oot3d::IsNativeTopScreenTarget(...)`: may be sampled by later frames |
+
+**Deadline** (`PendingTracker`, render thread only). `kDeadline = 8000 ms` of wall-clock time per key. Keys: the pending pipeline id, or the program's address with bit 63 set while its pipeline cannot be requested yet; a pipeline inherits its program's first-seen time, so the two phases share one deadline. The clock restarts if the key was not observed for more than 2 s, unless at most 8 frames passed and the gap is under 20 s (a slow frame is not a pause; time off screen or in the background is not waiting). Past the deadline `Observe` returns `Block` and the draw completes as before, at most one `Block` per frame (others keep skipping until the next frame). At most 512 entries, pruned by age.
+
+**Cost.** Pop-in. A skipped draw contributes nothing to colour, depth or motion data for that frame. Not assessed on a device: how visible it is, and whether any draw class that should have been excluded is missing from the table.
+
+**First frames.** `Runtime::SkippedTotal` (atomic, incremented on the render thread per skipped draw) is exposed as `PicaPreparationStatus::RetunedSkippedDraws` through `PreparationStatus()`. The host compares it across frames and passes `drawsSkipped` to `NativePreparationScreen::ObserveFrame`, which then resets `mSteadyFrames`; `kSteadyFrames = 10`, `kSteadyFrameMilliseconds = 100`, and the `kFirstFramesLimitSeconds = 30` cap are upstream's and unchanged. With a render worker the host can see a frame's skips one frame late.
+
+### 9b.2 Vertex family changes
+
+Start-menu line through a new virtual `PicaProgramPreparationBackend::RetunedShaderPreparationNote()` (thread-safe; `RetunedShaderNote{Phase, Prepared, Parts, Failed, Reason}`), drawn by `NativePreparationScreen::DrawRetunedShaderNote` in the start-menu branch of `RunFrame`: "Preparing shaders: n / m (keep the app open)", "Shaders ready" or "Shaders ready (k could not be prepared)" for 4 s, "Shader preparation is off: <words>". `state=off reason=` takes `env`, `mode`, `no_pipeline_libraries`, `no_owned_draws`, `no_cache_dir`, `no_compiler_identity`, `switch`, `attempts`, `no_queue`, `no_programs`, `rejected`, `error`; the first reason stands. A skipped seed logs `state=seed_skipped reason=not_wanted|programs_resolved`. Attempts: section 8.2.
+
+### 9b.3 Priorities and checkpoint timing
+
+`LowerPicaPreparationThreadPriority` gains an `__ANDROID__` branch: `setpriority(PRIO_PROCESS, gettid(), 8)` (a nice value is per thread on Linux), logging `RETUNED_PREPARATION_PRIORITY state=unchanged errno=N` once if it fails. It covers the preparation queue's workers, the startup preparation threads and the checkpoint thread. `Retuned::kBackgroundWorkerNice` in `pipeline_cache_schedule.h` carries the same number for the build line; a test keeps the two equal. Checkpoint timing: section 7.
+
+### 9b.4 Log lines added by st3
+
+`RETUNED_BUILD st3 worker_nice=8 checkpoint_s=120 async=on|off family=on:<programs>|off:<reason> threads=on|off`: once, at the end of device initialisation (`RetunedLogBuild`). `family` is the state after `LoadRetunedVertexFamily` and before first-launch seeding, so a first launch reads `on:0`. `threads` is what was requested (marker or `RETUNED_THREADS=1`, Android only); the `RETUNED_THREADS` lines say what happened.
+
+`RETUNED_FRAME_STATS`, every 30 s at a frame boundary on the render thread (`RetunedFrameStatsTick`, before the per-frame counters are cleared), all values for that interval:
+
+| Field | Meaning |
+|---|---|
+| `seconds`, `frames`, `avg_ms`, `worst_ms`, `over50`, `over100`, `over250` | Wall time from one frame start to the next, counted only when the frame that ended drew the game or skipped draws (not the start menu, a preparation screen, or the pause in the background) |
+| `blocked_draws`, `blocked_ms`, `max_blocked_ms` | Draws that completed their program on the render thread, plus coverage and raw-Vulkan blocks below |
+| `skipped_draws` | Left out by async mode |
+| `deadline_blocks` | Waited after the 8 s deadline |
+| `ineligible_blocks`, `ineligible_by_reason=a/b/..` | Pending draws that had to wait, by the slots of section 9b.1 |
+| `pending_max_ms` | Longest time any key had been pending |
+| `uber_draws`, `specialized_draws` | Draws on always-available and on specialised programs |
+| `coverage_blocks` | Outline coverage pipeline acquisitions that took 1 ms or more |
+| `raw_vulkan_pipelines` | Pipelines created through the compiling Vulkan fallback |
+| `raw_vulkan_blocks` | Of those, the ones created inside the first, background-mode `GetOrCreateNativePicaPipeline` call of a draw (detected by `mNativePicaVulkanPipelineCreations` changing across the call); their time is in `blocked_ms` |
+| `uber_link_ms`, `max_uber_link_ms` | Sum (delta of upstream's `UberAcquireMilliseconds`) and interval maximum of the time spent linking an always-available program's pipeline (`NativePicaPipelineAcquisition::Libraries`) on the render thread: remaining-hitch cause 4 of section 10 |
+| `uber_unavailable=a/b/c/d/e/f` | As in `RETUNED_PREPARATION_STATS`, for the interval |
+
+`RETUNED_AUDIO underruns= new= buffered_frames= overflows= new_overflows= dropped_frames= late_callbacks= new_late= max_gap_ms= clipped_samples= new_clipped= seconds= produced_hz= consumed_hz=`: every 10 s while underruns, overflows, late callbacks or clipped samples moved, otherwise once a minute. `RETUNED_AUDIO_DEVICE driver= hz= channels= callback_frames= prebuffer_frames=`: once when the device opens. Meanings in 9b.6.
+
+`RETUNED_CLEAR_CACHES files=N failed=N`: when the one-shot clear ran (9b.5). `RETUNED_THREADS state=on role=render|game big=N mask=0x.. nice=N result=ok|partial [affinity_errno=N] [nice_errno=N]` or `state=off .. result=not_requested|no_faster_cpus`. `RETUNED_PIPELINE_CACHE_CHECKPOINT nri_bytes= vulkan_bytes= ms=`. `RETUNED_PREPARATION_STATS` is kept (cumulative, with each checkpoint).
+
+### 9b.5 Test options and marker files
+
+`tools/frontend/test_switches.h`: a table of `{Label, Marker, MarkerMeansOn, ResetOnChange}`, drawn under Settings > Graphics > "Test options" on Android when `TRIAEVUM_RENDERER_CACHE_DIR` is set (ReTuned passes `<files>/cache`). All are read at start, so they apply after a restart.
+
+| Label | Marker in `files/cache/` | Read by |
+|---|---|---|
+| Show objects as soon as their shaders are ready (no freezes) | `retuned_async_shaders.off` (present = off) | `ConfigureRetunedAsyncShaders` |
+| Prepare shaders on first launch | `retuned_vertex_family.off` (present = off); setting it either way removes `retuned_vertex_family_v2.attempts` | `LoadRetunedVertexFamily` |
+| Keep the game on the fast CPU cores | `retuned_threads.on` (present = on) | `RetunedBigCores::Detail::Requested` |
+| Clear shader caches at next start | `retuned_clear_shader_caches.once` (one shot) | `Retuned::ShaderCacheClear::ClearIfRequested` |
+
+Not in the panel: `files/retuned_title_o2.on` (9b.7), and the environment variables `RETUNED_ASYNC_SHADERS`, `RETUNED_VERTEX_FAMILY`, `RETUNED_THREADS`, `RETUNED_TITLE_O2`.
+
+**Cache clear** (`shader_cache_clear.h`, called in `GfxRenderingAPIVulkan::Init` before `ConfigureNativePicaAotShaders()`, hence before the SPIR-V caches are configured and before `CreatePipelineCache`, the NRI cache load and `LoadRetunedVertexFamily`). If the marker exists it is removed first; if that fails nothing else is touched (`failed=1`). Then, regular files only (`symlink_status`, never through a link), non-recursive:
+- directly in the cache folder: `pipeline_cache.bin`, `nri_pipeline_cache.bin` (`Renderer3ds::kNriPipelineCacheFilename`), `retuned_vertex_family_v1.bin`, `retuned_vertex_family_v2.attempts`, `retuned_vertex_family.attempts`, and `<one of those>.<digits>.<digits>.tmp` (what `WriteCacheFileAtomically` leaves when interrupted);
+- directly in `spirv-v2/` (if it is a real directory): names matching `<1-16 lower-case hex>_<1-16 lower-case hex>.spvc`, the pattern of `SpirvCache::EntryPath`, and their `.tmp` leftovers. The pass-variant caches (`CachedPassShaderCompiler`) configure `SpirvCache` instances on the same folder, so they are covered; there are no deeper subdirectories.
+
+No `remove_all`. Not touched: every marker, `grass_placements_v1/`, `grass_texture_signatures.bin`, `dlss_feature.txt`, and any unknown file. Non-throwing.
+
+### 9b.6 Audio
+
+st1 changed no audio code. If the crackle is new, candidates are CPU contention from preparation and checkpoint threads at normal priority (addressed by 9b.3) or frame-loop stalls of a different length; if it is not new, it is the device or the ring. **Undetermined.**
+
+- **Rates (computed, not measured).** Produced: 268111856 ticks/s / 1310720 ticks per DSP frame x 160 samples = 32728.498 Hz. Device: opened at 32728 Hz. Drift +0.498 frames/s. The ring (`pcm_buffer.h`: capacity `max(rate/4, 3 x target)` frames, target = the prebuffer level) therefore gains about one frame every two seconds, which takes on the order of hours to reach an overflow from the target level. `produced_hz` and `consumed_hz` in `RETUNED_AUDIO` are measured over the line's interval and would expose a real device clock that is further off.
+- **Overflow click (fixed, `ebdc1c3`).** Before: a push into a full ring dropped only the excess, set priming and faded in from silence, and the ring stayed full so following pushes repeated it. Offline run (440 Hz sine, a device that stops reading for 0.4 s): four steps of up to full amplitude and 280 ms of delay left. Now: one skip back to the target level and a 5 ms cross-fade (`rate / 200` frames) from the last output sample; a fade-out that new audio overlaps is finished under it.
+- **Counters.** `underruns`: the callback found the ring empty (frame loop stalled). `overflows`/`dropped_frames`: pushes that found the ring full and the frames skipped. `late_callbacks`: callbacks more than two nominal periods (`callback_frames / hz`) after the previous one, with `max_gap_ms` the longest gap of the interval; the device may have run dry internally while the ring was fine. One is also counted after returning from the background. `clipped_samples`: produced samples equal to `INT16_MAX` or `INT16_MIN`: the guest mixer saturated, unrelated to timing. The callback's added cost is one clock read and relaxed atomic stores.
+
+### 9b.7 Optional CPU settings (off by default; effect on frame time, heat and battery unmeasured)
+
+- **Fast cores** (`android/big_cores.h`). `SelectFastCpus`: every CPU whose `cpuinfo_max_freq` is above the slowest cluster's; nothing if uniform, unknown, fewer than two, or equal to what the process may use anyway. `PinCurrentThread("render", -4)` at the top of the render worker loop and `("game", 0)` on the game thread's first frame. A nice-10 keeper thread sweeps `/proc/self/task` every 2 s: registered threads are put back on the fast mask (Android rewrites masks on foreground/background changes), and any other thread carrying exactly the fast mask (it inherited it from its creator) is returned to the original mask and nice value.
+- **-O2 title code** (`android/rom_preparation.py`). Marker `retuned_title_o2.on` in the app's files folder (beside `native-launch.json`), or `RETUNED_TITLE_O2=1`: the on-device compile of the 65 translated units uses `-O2 -mtune=cortex-a76` in place of `-O1`, with a 1.5 GiB per-compiler memory budget (fewer in parallel). The flags are part of the object-cache identity, so the change takes effect only when game setup is run again, which recompiles everything; a failed rebuild leaves the game unable to start until setup succeeds. Default flags and identity are unchanged, so existing objects are reused.
+- **Engine build**: `-mtune=cortex-a76` in the Android host's C and C++ flags (scheduling only, no `-march`/`-mcpu`). This is a workflow change, so it exists only in a fresh host build.
 
 ## 10. Remaining hitches after B2 (report section B2.4)
 
@@ -198,13 +336,24 @@ Upstream's own desktop result for this design: `completed_draws=0`, about 51,000
 | 2 | Built-in fragment packs out of step with ReTuned's shader text silently disable the path for affected draws (happened upstream); shows as non-zero third `uber_unavailable` | `...STRATEGY.md:1662-1685` |
 | 3 | First launch only: seed compiles then preparation screen | B2 sections |
 | 4 | Linking an always-available pipeline per new state combination on the render thread (reported fast, not zero) | `gfx_vulkan_pica_draw.cpp:1927-1936` (`uber_acquire_ms`) |
-| 5 | Background specialised compiles compete for CPU on a phone | `pica_preparation_queue.cpp:108-113` |
+| 5 | Background specialised compiles compete for CPU on a phone (st3: nice 8, section 9b.3) | `pica_preparation_queue.cpp:108-113` |
 | 6 | Non-shader first-use work: texture decode/upload, first-use pass pipelines, game scene loading | `gfx_vulkan_pica_textures.cpp:536-566` |
 | 7 | Generic programs cost more GPU and can differ by one colour step on a few pixels | upstream `title_shader_preparation.h:59-61` |
 
 ## 11. Verified / not verified
 
-Verified (static, on a dev machine, no GPU, no game files):
+**Observed on a device:** one st1 run (Snapdragon 865, TurnipZ), no log: no improvement. That is the only device evidence for any build.
+
+**st3 verified** (dev machine, no GPU, no game files, no CI build):
+- Unit tests, `-Wall -Wextra -Werror`: `tests/async_shaders.cpp`, `frame_stats.cpp`, `pipeline_cache_schedule.cpp`, `test_switches.cpp`, `shader_cache_clear.cpp`, `big_cores.cpp`, `native_audio_buffer.cpp`, `vertex_family.cpp`, driven by the `tests/test_*.py` wrappers. The first five were also run under ASan and UBSan. The Python suite's only failures are three that fail on the unmodified base as well (`test_linux_preparation_abi` x2, `test_open_font` x1).
+- `tools/ci/prepare_android_engine.sh` applies the whole chain to a clean TriAevum `17218b0`; a second application succeeds and changes no file that st2's scripts do not already change on a second run.
+- Differential syntax check: `clang++ -std=c++20 -fsyntax-only` against stand-in headers for `gfx_vulkan.cpp`, `gfx_vulkan_shaders.cpp`, `gfx_vulkan_pica_draw.cpp`, `gfx_vulkan_frame.cpp`, `gfx_vulkan_device.cpp`, `gfx_vulkan_lifecycle.cpp`, `pica_preparation_queue.cpp`, `oot3d_native_preparation_screen.cpp`, `oot3d_native_a32_window_frame.cpp`, `oot3d_native_a32_window_setup.cpp`, `graphics_settings_window.cpp`, with and without `-D__ANDROID__`: st3 adds no error kind over the st2 tree. The stand-ins hide most engine types, so this finds missing names and syntax, not type errors.
+- The patched `NativePreparationScreen` passes upstream's own test and an added check of the skipped-draws rule and the 30 s cap.
+- `StartupDiagnostics.java` (st3 version) compiled against hand-written Android stubs; its stream handling ran in a desktop Java harness.
+
+**st3 NOT verified:** a compile of the real engine or app (no CI run); anything on a GPU or device; async mode's picture; the audio change on a device; priorities, fast cores, `-mtune`, -O2; the settings panel on a screen; the log export on any Android version.
+
+Verified for st1 and st2 (static, on a dev machine, no GPU, no game files):
 - Patch 1: `git apply --check` on a clean `508dc8e` checkout. Modified `apply_common_port.apply()` ran twice on a copy of TriAevum `17218b0` (anchors unique, idempotent); background hook exercised with the lifecycle script's `WaitForIdle` text inserted after the checkpoint patch. New C++ passes `g++ -std=c++20 -fsyntax-only` against stand-in declarations copied from the pinned headers.
 - Patch 2: `git apply --check` and `git apply` of patches 1 then 2. Patched `apply()` ran twice on a fresh TriAevum `17218b0` copy; resulting `PrepareNativePicaPrograms`, guard and hook sites read back. `vertex_family.h` compiles against the real pinned headers and passes a round-trip and rejection test (wrong compiler, corrupted, truncated, missing). `vertex_family.inc` passes `-fsyntax-only` with stand-in class declarations and the real header. The new unit test plus the existing `test_neutral_shaders` and `test_vulkan_texture_upload` pass.
 - Patch 3: three patches apply in order (`git apply --check`, then `git apply`). Fully patched `apply()` ran twice on a fresh TriAevum copy. The seed header compiles with no errors or warnings against the real engine headers. End-to-end on synthetic data (`e2e-synthetic-test.cpp`): a made-up RomFS image with a made-up three-instruction shader binary through RomFS walk, DVLB/DVLE decode, the real generator, the real Citra-derived decompiler and the real instrumentation code; sources stored in the family file, loaded back, found by `FindPicaVertexArtifact`. Passes. Four unit tests pass in total (two new, plus the existing neutral-shader and texture-upload tests). Both renderer `.inc` files pass the syntax check against stand-ins.
@@ -215,7 +364,7 @@ Verified (static, on a dev machine, no GPU, no game files):
 **NOT verified:**
 - A desktop build of the real renderer. (The Android build was done by CI after the static checks above.)
 - shaderc compile of the generated sources (no shaderc in the test environment).
-- Any run with a GPU, any run on a device, including the signed APK. It was built by CI but never installed.
+- Any run with a GPU. On a device: only the one st1 run without a log (above); st2 was never installed.
 - Use of the real SHBIN files. That generated sources match what draws request rests on upstream's builder doing the same steps (`build_vertex_artifacts.cpp:86-155`), not on a run.
 - Whether Turnip exposes `VK_EXT_graphics_pipeline_library` (`pica_vulkan_device_profile.h:57-69`) and lands in `hybrid`; whether the hybrid path has ever run on Android (upstream's Android qualification, 2026-09-10, predates hybrid, 2026-10-02, so no evidence was found).
 - First-launch preparation time and memory on a phone (the 2 to 10 minute figure is a guess).
@@ -226,9 +375,42 @@ Verified (static, on a dev machine, no GPU, no game files):
 - NRI source at `4b485316` was not read.
 - Newer TriAevum commits beyond `672d13f` were not checked for an upstream fix (e.g. the planned "preparation journal").
 
-## 12. Device test plan (Retroid Pocket Flip 2)
+## 12. Device test plan
 
-Paths under `Android/data/io.github.otpr26.ocarinaretuned/files/` (inferred from source). `logs/native-stderr.log` is rewritten each time the game starts. In st2 the last session's copy is kept as `logs/native-stderr-previous.log` from the next launch on, and the export makes copying unnecessary: after each run press Home, wait a few seconds, and take the newest `Download/ReTuned/ReTuned-log-*.txt` (or relaunch and take the newest). Do this after every run, since only five files are kept. The stock app (step 0) and st1 have no export: copy the raw file, over USB from a PC if the file manager cannot open `Android/data`.
+### 12.0 st3: one conclusive session
+
+Needs an st3 APK (section 13). Paths under `Android/data/io.github.otpr26.ocarinaretuned/files/`.
+
+1. Install over st1/st2 (same certificate). Start. Read the start-menu line: "Preparing shaders: n / m", "Shaders ready", or "Shader preparation is off: <reason>". Time it.
+2. Play a fixed route for about 5 minutes through areas new to this install. Note freezes, pop-in, crackle.
+3. Home, wait a few seconds, take the newest `Download/ReTuned/ReTuned-log-*.txt`. Read KEY LINES.
+4. Comparison runs, one change each, via Settings > Graphics > Test options then restart: async off; family off; optionally "Clear shader caches at next start" before each so every run starts cold (`RETUNED_CLEAR_CACHES files=N failed=0` confirms it).
+
+| KEY LINES show | Meaning |
+|---|---|
+| no `RETUNED_BUILD st3` | Not an st3 log |
+| `TRIAEVUM_NRI_GPL_CAPABILITY supported=0`, or `TRIAEVUM_SHADER_PREPARATION mode=complete ... libraries=0`, `RETUNED_VERTEX_FAMILY state=off reason=no_pipeline_libraries\|mode` | TurnipZ gives the family nothing to link (explanation 3 for st1). Only async mode can help on this driver |
+| `state=off reason=attempts` | Explanation 2. Flip the switch to reset, watch the next preparation |
+| `state=preparing` without `state=prepared` before play, `uber_draws=0` early then rising | Explanation 1: preparation was still running when play began |
+| `state=prepared failures=0`, `uber_draws` > 0, `blocked_draws` near 0 | The family works |
+| `uber_draws=0` and second `uber_unavailable` slot high after `state=prepared` | Generated vertex sources are not what draws request: report `state=generated` and `state=seeded` |
+| `RETUNED_ASYNC_SHADERS state=on`, `skipped_draws` > 0, `blocked_ms` small, `over250=0` | Async mode is absorbing the waits |
+| `over250` > 0 with matching `blocked_ms`; `ineligible_by_reason` or `deadline_blocks` non-zero | Waits async mode may not skip; the slot says which rule (9b.1) |
+| `over250` > 0 with `blocked_ms` near 0 and small `max_uber_link_ms` | Not a shader wait: loading, textures, CPU |
+| `max_uber_link_ms` large | Linking always-available programs is itself slow on this driver |
+| `RETUNED_AUDIO` `new` underruns in step with long frames | Crackle follows frame stalls |
+| `new_late` > 0 with no underruns | The audio device thread is being starved or the output path is slow: check `RETUNED_AUDIO_DEVICE`, try fast cores |
+| `new_overflows` > 0 | Ring overfilled; should now be a soft skip |
+| `new_clipped` high | The game's own mix is saturating |
+| `produced_hz` well off 32728.5 or `consumed_hz` off 32728 | Speed or clock mismatch |
+
+Record: TurnipZ version, preparation time, the `RETUNED_BUILD` line, the worst `RETUNED_FRAME_STATS` line of each run, the `RETUNED_AUDIO` lines, and what was seen.
+
+### 12.1 The original st1/st2 plan (kept for reference)
+
+In st3, use the test options in place of deleting files by hand; the attempts file is `retuned_vertex_family_v2.attempts` and the limit 5, not 3.
+
+Paths under `Android/data/io.github.otpr26.ocarinaretuned/files/` (inferred from source). `logs/native-stderr.log` is rewritten each time the game starts. In st2 the last session's copy is kept as `logs/native-stderr-previous.log` from the next launch on, and the export makes copying unnecessary: after each run press Home, wait a few seconds, and take the newest `Download/ReTuned/ReTuned-log-*.txt` (or relaunch and take the newest). Do this after every run (st2 kept only five files; st3 keeps 12). The stock app (step 0) and st1 have no export: copy the raw file, over USB from a PC if the file manager cannot open `Android/data`.
 
 **Step 0: stock v1.0.0, no build.**
 1. Launch, play two minutes through a new area, leave the app as you normally would.
@@ -303,6 +485,16 @@ The app workflow produces artifact `Ocarina-ReTuned-Native-Android-APK-<sha>`; s
 
 APK SHA-256 `69577d68286b0e299927ebc218f35b66e52dde53a79d03b36059ff8a0da1afc2`. Version name and code are unchanged (1.0.0 / 32).
 
+**st3 build (full; not started).** st3 changes engine patch scripts (`tools/native/apply_*.py`, the headers they install, `tools/frontend/`), the host workflow's compiler flags and `rom_preparation.py`, none of which is on the whitelist, so the shortcut cannot be used and every stage must be fresh **at one and the same commit**:
+
+1. Push the st3 commits to a branch of the fork. Do not push again until all four runs are done (the provenance check compares the host, guest and candidate revisions).
+2. `android-native-host.yml` on that branch (about 2 h).
+3. `remaining-hosts.yml` with `platform=game-patch` on that branch (about 15 min). 2 and 3 can run in parallel.
+4. `android-native-app.yml` on that branch with `host_run=<2's id> host_revision=<the commit> guest_run=<3's id>`.
+5. `sign-apk.yml` on `main` with `app_run=<4's id>`; then `gh run download <5's id> -R andrewjose/Ocarina-ReTuned -n Ocarina-ReTuned-stutterfix-signed`.
+
+This will also be the first real compile of the st3 engine edits; a compile error there is possible and would show in step 2. Docs may be in the commit, since nothing is reused.
+
 **Do not dispatch the shortcut from a commit that contains `docs/`.** `docs/*` is not in the whitelist, so the provenance step would fail. For a next build that only touches whitelisted files, branch from `1cb7eda` and add docs after the build; otherwise run the full host and game-patch builds.
 
 Fetch the signed APK (st1 run id shown; for st2 use 52578702496) (WSL; the cloud session could not download it because the blob host was blocked):
@@ -315,16 +507,20 @@ Install note: the signature differs from the official app, so the official app m
 
 ## 14. Known issues and risks
 
-- Entirely unproven on hardware; benefit is a hypothesis until the log lines in section 12 are read.
+- The only hardware result so far is negative: st1 did not help in its one run, cause unknown (9b.0). st3's benefit is a hypothesis until the log lines in section 12.0 are read.
+- st3 has never been compiled as a whole; the first CI host build may fail.
+- Async mode: pop-in by design; a draw class wrongly treated as skippable would show as a missing or flickering object, and the switch turns it off. After the 8 s deadline a draw waits for a nice-8 thread.
+- st3 checkpoint timing can lose up to 5 minutes of new pipelines on a hard kill (was 30 s).
+- Fast cores and -O2 are opt-in and unmeasured; a failed -O2 rebuild leaves the game unable to start until setup succeeds.
 - Hybrid mode may never have run on Android upstream.
-- Preparation time and memory on a phone unknown; may be killed (mitigated by the three-attempt auto-disable and `.off` switch).
+- Preparation time and memory on a phone unknown; may be killed (mitigated by the auto-disable after 5 runs cut short, 3 in st1, and the `.off` switch).
 - Patch 1: up to 30 s of new pipelines lost on a foreground hard kill; stray `*.tmp` possible; backgrounding write on the SDL event thread.
 - Patch 2 and 3 do not apply without their predecessors; the reverse apply order of patch 1 vs the lifecycle script was not run.
 - Generic-program rendering may differ by one colour step on a few pixels; costs more GPU until specialised programs are ready.
 - Draws outside the uber path's coverage still wait (section 10).
 - Every Turnip driver swap invalidates the pipeline cache and repeats the preparation screen; every app update (new shaderc fingerprint) discards the SPIR-V cache and the family file.
 - The seed headers adapt logic from upstream's `build_vertex_artifacts.cpp` and are marked GPL-3.0-or-later like upstream (a note for the maintainer, not legal advice).
-- Log export (st2): untested on a device; raw logs in a shared folder; 1 MiB tail; five-file limit (section 9a).
+- Log export: untested on a device; raw logs in a shared folder; 12-file limit (section 9a).
 - Nothing has been sent upstream: no issue, PR or comment; maintainer not contacted.
 
 ## 15. Dead ends
