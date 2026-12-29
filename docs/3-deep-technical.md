@@ -4,7 +4,7 @@ Level 3 of 3, for graphics developers and reverse engineers. Other levels: [1-ov
 
 Sourcing: for st1 and st2 (sections 1 to 9a), every address, line reference and number is taken from `REPORT.md`, `RESUME.md` or the patches in the study folder on Andrew's PC (`E:\Projects\Ocarina ReTuned Stutter Study\`). Line references there are the report's, against the pinned commits below, and were not re-verified against the upstream trees. Section 9b (st3) is written from this repository's sources and commit messages; its engine line numbers are omitted because the edits are anchored on text, not on lines.
 
-**Status.** st1 was run once on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, stutter remained, no preparation noticed, possibly new audio crackle; **no log exists**. st2 was never run. **st3 (this branch, section 9b) has not been built by CI or run on a device.** See "Verified / not verified".
+**Status.** st1 was run once on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, stutter remained, no preparation noticed, possibly new audio crackle; **no log exists**. st2 was never run. **st3 (this branch, section 9b) was built and signed by CI on 2026-12-29 and has not been run on a device.** See "Verified / not verified".
 
 ## 0. Identity
 
@@ -15,7 +15,7 @@ Sourcing: for st1 and st2 (sections 1 to 9a), every address, line reference and 
 | Also read | TriAevum `main` `672d13f15cb336bc7651c861d23cf45924a9f936` (2026-11-12): no upstream fix |
 | Fork | `github.com/andrewjose/Ocarina-ReTuned`, branch `stutter-patches`, commit `ed70ac3f23ea3b6bd3df3da346b1c048e8003818` = main `508dc8e` + 3 patches + `remaining-hosts.yml` game-patch condition relaxed |
 | st2 | branch `stutter-patches-st2`, build commit `1cb7eda36c5908d5f5e3edf49cc44f0c5f8fb44b` = `ed70ac3` + `log-export.patch` (one file, `tools/native/android/StartupDiagnostics.java`, +132 lines). Later commits on the branch are docs only |
-| st3 | local commits on top of the st2 branch (`63acd9a`): eleven commits `6578354`..`bed39c8`, then `52676b8` "Make the test switches conclusive", then the commit that updates these docs. Not pushed, no CI run, no APK |
+| st3 | local commits on top of the st2 branch (`63acd9a`): eleven commits `6578354`..`bed39c8`, then `52676b8` "Make the test switches conclusive", then docs, then `60b513b` (a test fix), which is the build commit. Branch `stutter-review-st3`. Runs: host 52616903981, game-patch 52616907800, app 52619728737, sign 52620203455. Signed APK SHA-256 `dca072a6d5f97f39f474b9899263d23b55b0c9761ca13be89347617248fc98c4`, certificate SHA-256 `1df7dcc083788bfc23d2c6f94663a5d0e404d1faa1f189fc12a57daa9c497292` (same as st1 and st2) |
 | Test artifact | `Ocarina-ReTuned-stutterfix-signed` (`Ocarina-ReTuned-stutterfix-signed.apk`). st1 was installed and run once; st2 never. st2 SHA-256 `69577d68286b0e299927ebc218f35b66e52dde53a79d03b36059ff8a0da1afc2`; st1 SHA-256 `71462774c5d5a8542c1a63bb335f0bc2b662c09ca10fc04e94d7eb8c4534b212` |
 | Target device | Snapdragon 865 / Adreno 650 with a Turnip driver (the study named a Retroid Pocket Flip 2; the st1 run used the TurnipZ driver build), package `io.github.otpr26.ocarinaretuned` |
 | Upstream symptom source | GitHub issue #56 (task brief only; the page could not be fetched, so whether the hitch returns after a restart is unconfirmed) |
@@ -344,14 +344,15 @@ Upstream's own desktop result for this design: `completed_draws=0`, about 51,000
 
 **Observed on a device:** one st1 run (Snapdragon 865, TurnipZ), no log: no improvement. That is the only device evidence for any build.
 
-**st3 verified** (dev machine, no GPU, no game files, no CI build):
+**st3 verified** (dev machine and CI, no GPU, no game files):
+- CI host run 52616903981 compiled and linked the engine with NDK r29 and passed the unit tests; app run 52619728737 packaged it; sign run 52620203455 signed it.
 - Unit tests, `-Wall -Wextra -Werror`: `tests/async_shaders.cpp`, `frame_stats.cpp`, `pipeline_cache_schedule.cpp`, `test_switches.cpp`, `shader_cache_clear.cpp`, `big_cores.cpp`, `native_audio_buffer.cpp`, `vertex_family.cpp`, driven by the `tests/test_*.py` wrappers. The first five were also run under ASan and UBSan. The Python suite's only failures are three that fail on the unmodified base as well (`test_linux_preparation_abi` x2, `test_open_font` x1).
 - `tools/ci/prepare_android_engine.sh` applies the whole chain to a clean TriAevum `17218b0`; a second application succeeds and changes no file that st2's scripts do not already change on a second run.
 - Differential syntax check: `clang++ -std=c++20 -fsyntax-only` against stand-in headers for `gfx_vulkan.cpp`, `gfx_vulkan_shaders.cpp`, `gfx_vulkan_pica_draw.cpp`, `gfx_vulkan_frame.cpp`, `gfx_vulkan_device.cpp`, `gfx_vulkan_lifecycle.cpp`, `pica_preparation_queue.cpp`, `oot3d_native_preparation_screen.cpp`, `oot3d_native_a32_window_frame.cpp`, `oot3d_native_a32_window_setup.cpp`, `graphics_settings_window.cpp`, with and without `-D__ANDROID__`: st3 adds no error kind over the st2 tree. The stand-ins hide most engine types, so this finds missing names and syntax, not type errors.
 - The patched `NativePreparationScreen` passes upstream's own test and an added check of the skipped-draws rule and the 30 s cap.
 - `StartupDiagnostics.java` (st3 version) compiled against hand-written Android stubs; its stream handling ran in a desktop Java harness.
 
-**st3 NOT verified:** a compile of the real engine or app (no CI run); anything on a GPU or device; async mode's picture; the audio change on a device; priorities, fast cores, `-mtune`, -O2; the settings panel on a screen; the log export on any Android version.
+**st3 NOT verified:** anything on a GPU or device; async mode's picture; the audio change on a device; priorities, fast cores, `-mtune`, -O2; the settings panel on a screen; the log export on any Android version.
 
 Verified for st1 and st2 (static, on a dev machine, no GPU, no game files):
 - Patch 1: `git apply --check` on a clean `508dc8e` checkout. Modified `apply_common_port.apply()` ran twice on a copy of TriAevum `17218b0` (anchors unique, idempotent); background hook exercised with the lifecycle script's `WaitForIdle` text inserted after the checkpoint patch. New C++ passes `g++ -std=c++20 -fsyntax-only` against stand-in declarations copied from the pinned headers.
@@ -488,7 +489,7 @@ APK SHA-256 `69577d68286b0e299927ebc218f35b66e52dde53a79d03b36059ff8a0da1afc2`. 
 **st3 build (full; not started).** st3 changes engine patch scripts (`tools/native/apply_*.py`, the headers they install, `tools/frontend/`), the host workflow's compiler flags and `rom_preparation.py`, none of which is on the whitelist, so the shortcut cannot be used and every stage must be fresh **at one and the same commit**:
 
 1. Push the st3 commits to a branch of the fork. Do not push again until all four runs are done (the provenance check compares the host, guest and candidate revisions).
-2. `android-native-host.yml` on that branch (about 2 h).
+2. `android-native-host.yml` on that branch (about 15 min for st3).
 3. `remaining-hosts.yml` with `platform=game-patch` on that branch (about 15 min). 2 and 3 can run in parallel.
 4. `android-native-app.yml` on that branch with `host_run=<2's id> host_revision=<the commit> guest_run=<3's id>`.
 5. `sign-apk.yml` on `main` with `app_run=<4's id>`; then `gh run download <5's id> -R andrewjose/Ocarina-ReTuned -n Ocarina-ReTuned-stutterfix-signed`.
@@ -508,7 +509,7 @@ Install note: the signature differs from the official app, so the official app m
 ## 14. Known issues and risks
 
 - The only hardware result so far is negative: st1 did not help in its one run, cause unknown (9b.0). st3's benefit is a hypothesis until the log lines in section 12.0 are read.
-- st3 has never been compiled as a whole; the first CI host build may fail.
+- st3 compiles and links with the NDK in CI. That says nothing about how it behaves on a device.
 - Async mode: pop-in by design; a draw class wrongly treated as skippable would show as a missing or flickering object, and the switch turns it off. After the 8 s deadline a draw waits for a nice-8 thread.
 - st3 checkpoint timing can lose up to 5 minutes of new pipelines on a hard kill (was 30 s).
 - Fast cores and -O2 are opt-in and unmeasured; a failed -O2 rebuild leaves the game unable to start until setup succeeds.

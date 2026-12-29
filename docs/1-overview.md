@@ -13,7 +13,7 @@ This project is a set of changes to ReTuned that aim to remove those freezes. It
 
 - **st1**, the first test build, **was tried once** on a Snapdragon 865 handheld with the TurnipZ graphics driver. **It did not help.** The stutter was still there, no "preparing" step was noticed, and the sound may have crackled more than before (the device was new, so that is not certain). No log file was saved, so nobody knows why it did not help.
 - **st2** only added an easy way to get log files. It was never tried.
-- **st3** is the current work. It has **not been built or tried on a phone yet.** It adds a second way to avoid the freezes, and it is built so that one play session tells us what is going on.
+- **st3** is the current work. It has been built into an installable app, but **has not been tried on a phone yet.** It adds a second way to avoid the freezes, and it is built so that one play session tells us what is going on.
 
 ## Why the freezes happen
 
@@ -66,7 +66,7 @@ There is one more optional setting with no switch: building the game code with s
 ## Honest caveats
 
 - **st3 has never been run on a phone**, and the only build that was run (st1) did not help. Whether st3 does is a hypothesis.
-- What has been checked for st3: automated tests of the new logic on a computer, that the changes apply cleanly to the engine, and that the edited engine files still parse. Not checked: a full build, and anything on a real device.
+- What has been checked for st3: automated tests of the new logic on a computer, that the changes apply cleanly to the engine, and that the edited engine files still parse. The app also builds. Not checked: anything on a real device.
 - Pop-in is a trade: no freeze, but an object missing for a moment. On a slow start of a big area, several things may appear one after another.
 - If the shader preparation is cut short five times in a row (app closed or killed), it switches itself off. Flipping the "Prepare shaders" switch resets that count.
 - **It replaces the official app.** The test build is signed with Andrew's own key, so Android will not install it over the official app. Uninstalling the official app **deletes its data**; back up your saves first. Test builds install over each other.
@@ -74,5 +74,5 @@ There is one more optional setting with no switch: building the game code with s
 
 ## Where things are
 
-- The code is in the fork `github.com/andrewjose/Ocarina-ReTuned`: st1 on branch `stutter-patches`, st2 on `stutter-patches-st2`. st3 is not pushed yet and has no APK.
+- The code is in the fork `github.com/andrewjose/Ocarina-ReTuned`: st1 on branch `stutter-patches`, st2 on `stutter-patches-st2`. st3 on `stutter-review-st3`, with a signed test APK in that repository's build artifacts.
 - Start with [README.md](README.md).

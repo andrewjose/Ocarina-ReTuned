@@ -2,7 +2,7 @@
 
 Level 2 of 3, for software engineers who do not know game development. Plain-language version: [1-overview.md](1-overview.md). Exact addresses, formats and commands: [3-deep-technical.md](3-deep-technical.md).
 
-Status: st1 (the three patches) **was run once**, on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, the stutter remained, no preparation step was noticed, and audio crackle may be new. No log of that run exists. st2 (st1 plus log export) was never run. **st3**, described here, is this branch: not built by CI, not run on a device. The original study is `REPORT.md` on Andrew's PC (see [README.md](README.md)); it covers st1 and st2 only.
+Status: st1 (the three patches) **was run once**, on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, the stutter remained, no preparation step was noticed, and audio crackle may be new. No log of that run exists. st2 (st1 plus log export) was never run. **st3**, described here, is this branch: built and signed by CI (2026-12-29), not run on a device. The original study is `REPORT.md` on Andrew's PC (see [README.md](README.md)); it covers st1 and st2 only.
 
 ## The system, in ordinary software terms
 
@@ -186,12 +186,13 @@ It writes through **MediaStore**, Android's index of shared files. Think of it a
 
 **st1 and st2, on a development machine and in CI:** the patches apply in order to a clean checkout; the scripts are idempotent; the family file format round-trips and rejects bad input; an end-to-end run on synthetic data (a made-up game image with a made-up three-instruction shader binary) goes through the real generator and decompiler into the family file and back; CI built and signed both APKs, so that code compiles and packages.
 
-**st3, on a development machine only:**
+**st3, on a development machine and in CI:**
+- CI built the engine with the NDK, ran the unit tests, and packaged and signed the APK. So the code compiles, links and packages.
 - Unit tests of the new logic (async policy and deadline, frame and audio statistics, checkpoint schedule, test switches, cache clearing, audio ring, core selection), compiled with `-Wall -Wextra -Werror`; the newest ones also under ASan and UBSan.
 - The full patch-script chain applies to the pinned engine, and applies a second time without changing anything further.
 - A differential syntax check: each edited engine file is parsed against stand-in headers before and after the st3 changes, with and without `__ANDROID__`, and st3 adds no new error. This is weaker than a compile: types behind the stand-ins are not checked.
 
-**Not verified for st3:** a real compile of the engine (no CI build has run), every behaviour on a GPU or phone, async mode's visual result (how much pop-in, whether anything is left out that should not be), whether the audio change removes the crackle, any effect of the priorities, the fast-cores option, `-mtune` or -O2 on frame time, heat or battery, the settings panel on a screen, and the log export on any Android version.
+**Not verified for st3:** every behaviour on a GPU or phone, async mode's visual result (how much pop-in, whether anything is left out that should not be), whether the audio change removes the crackle, any effect of the priorities, the fast-cores option, `-mtune` or -O2 on frame time, heat or battery, the settings panel on a screen, and the log export on any Android version.
 
 Still not verified from st1: that TurnipZ offers pipeline libraries and the engine lands in `hybrid`; first-launch preparation time and memory; that the generated vertex sources are what draws ask for on the real game.
 
