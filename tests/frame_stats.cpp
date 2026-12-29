@@ -42,6 +42,16 @@ int main() {
         waits.Coverage(80.0);
         assert(waits.BlockedDraws == 3U && waits.CoverageBlocks == 1U);
         assert(waits.BlockedMilliseconds == 230.0 && waits.MaximumBlockedMilliseconds == 120.0);
+        // A link is not a block; a background request that compiled in the call is one.
+        waits.UberLink(0.4);
+        waits.UberLink(3.5);
+        waits.UberLink(1.0);
+        assert(waits.MaximumUberLinkMilliseconds == 3.5 && waits.BlockedDraws == 3U);
+        waits.RawVulkan(300.0);
+        assert(waits.RawVulkanBlocks == 1U && waits.BlockedDraws == 4U && waits.CoverageBlocks == 1U);
+        assert(waits.BlockedMilliseconds == 530.0 && waits.MaximumBlockedMilliseconds == 300.0);
+        waits = {};
+        assert(waits.MaximumUberLinkMilliseconds == 0.0 && waits.RawVulkanBlocks == 0U);
     }
     {
         AudioUnderrunLog log;

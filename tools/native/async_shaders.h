@@ -13,6 +13,7 @@
 // This file is the policy only (no renderer types), so it is unit tested.
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -179,6 +180,9 @@ struct Runtime {
     bool Enabled = false;
     PendingTracker Pending;
     Counters Stats;
+    // Draws left out since the renderer started: written on the render
+    // thread, read by the host (is the picture it is about to show whole?).
+    std::atomic<uint64_t> SkippedTotal{0};
 };
 
 } // namespace Retuned::AsyncShaders

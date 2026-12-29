@@ -9,6 +9,11 @@
 
 namespace Retuned {
 
+// Android: the nice value of the preparation and checkpoint threads (the
+// game, audio and render threads stay at 0). The preparation queue's patch
+// carries the same number.
+inline constexpr int kBackgroundWorkerNice = 8;
+
 class CheckpointSchedule {
   public:
     using Clock = std::chrono::steady_clock;

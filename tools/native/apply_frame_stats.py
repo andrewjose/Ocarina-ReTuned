@@ -21,6 +21,7 @@ def apply(root):
     edit(header, '    Retuned::AsyncShaders::Runtime mRetunedAsync;',
          '    Retuned::AsyncShaders::Runtime mRetunedAsync;\n'
          '    void RetunedFrameStatsTick();\n'
+         '    void RetunedLogBuild(const std::filesystem::path& cacheDirectory);\n'
          '    struct RetunedFrameStatistics {\n'
          '        Retuned::FrameWindow Window;\n'
          '        Retuned::ShaderWaits Waits;\n'
@@ -39,6 +40,34 @@ def apply(root):
     # A frame boundary on the render thread, before the per-frame counters are cleared.
     edit(source / 'gfx_vulkan_frame.cpp', '    mScanoutProbe.Consume(mCurrentFrame);',
          '    RetunedFrameStatsTick();\n    mScanoutProbe.Consume(mCurrentFrame);')
+    edit(source / 'gfx_vulkan_lifecycle.cpp', '    ConfigureRetunedAsyncShaders(VulkanShaderCacheDirectory());',
+         '    ConfigureRetunedAsyncShaders(VulkanShaderCacheDirectory());\n'
+         '    RetunedLogBuild(VulkanShaderCacheDirectory());')
+    # Linking an always-available program: the longest one of the interval.
+    edit(draw,
+         '                        std::max(mNativePicaPreparationCounters.MaximumUberAcquireMilliseconds, acquired);\n',
+         '                        std::max(mNativePicaPreparationCounters.MaximumUberAcquireMilliseconds, acquired);\n'
+         '                    mRetunedFrameStats.Waits.UberLink(acquired);\n')
+    # The specialized pipeline is asked for in the background; when that request
+    # ends in the Vulkan fallback, the pipeline was compiled inside this call.
+    edit(draw,
+         '            bool specializedPending = false;\n'
+         '            selectedPipeline = &GetOrCreateNativePicaPipeline(\n'
+         '                effectiveDraw, shaderIt->second, shaderVariant.Reactive,\n'
+         '                shaderVariant.Domain, shaderVariant.RequestedFeatures,\n'
+         '                shaderVariant.AppliedFeatures, true, false, false,\n'
+         '                backgroundAcquisition, &specializedPending);\n',
+         '            bool specializedPending = false;\n'
+         '            const uint64_t retunedRawBefore = mNativePicaVulkanPipelineCreations;\n'
+         '            const auto retunedRawStart = std::chrono::steady_clock::now();\n'
+         '            selectedPipeline = &GetOrCreateNativePicaPipeline(\n'
+         '                effectiveDraw, shaderIt->second, shaderVariant.Reactive,\n'
+         '                shaderVariant.Domain, shaderVariant.RequestedFeatures,\n'
+         '                shaderVariant.AppliedFeatures, true, false, false,\n'
+         '                backgroundAcquisition, &specializedPending);\n'
+         '            if (mNativePicaVulkanPipelineCreations != retunedRawBefore)\n'
+         '                mRetunedFrameStats.Waits.RawVulkan(std::chrono::duration<double, std::milli>(\n'
+         '                    std::chrono::steady_clock::now() - retunedRawStart).count());\n')
     # A draw that completed its program on the render thread.
     edit(draw,
          '                    std::max(mNativePicaPreparationCounters.MaximumCompleteMilliseconds, milliseconds);\n'

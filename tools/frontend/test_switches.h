@@ -14,11 +14,19 @@ struct TestSwitch {
     const char* Label;
     const char* Marker;  // file name in the renderer cache folder
     bool MarkerMeansOn;  // false: the file turns the option off
+    // A file the renderer keeps about this option, removed whenever the
+    // switch is set so the option starts afresh (null: none).
+    const char* ResetOnChange = nullptr;
 };
 
 inline constexpr TestSwitch TestSwitches[] = {
     {"Show objects as soon as their shaders are ready (no freezes)", "retuned_async_shaders.off", false},
-    {"Prepare shaders on first launch", "retuned_vertex_family.off", false},
+    // Its count of unfinished preparations: switching the option back and
+    // forth between restarts must not add up to the limit that turns it off.
+    {"Prepare shaders on first launch", "retuned_vertex_family.off", false, "retuned_vertex_family_v2.attempts"},
+    {"Keep the game on the fast CPU cores", "retuned_threads.on", true},
+    // One shot: the renderer removes the file when it starts, then the caches.
+    {"Clear shader caches at next start", "retuned_clear_shader_caches.once", true},
 };
 
 // The folder the host gave the renderer; empty when it did not name one.
@@ -41,6 +49,7 @@ inline bool SetTestSwitch(const std::filesystem::path& directory, const TestSwit
     try {
         std::error_code error;
         const auto marker = directory / option.Marker;
+        if (option.ResetOnChange != nullptr) std::filesystem::remove(directory / option.ResetOnChange, error);
         if (on == option.MarkerMeansOn) {
             std::filesystem::create_directories(directory, error);
             std::ofstream(marker, std::ios::app).flush();

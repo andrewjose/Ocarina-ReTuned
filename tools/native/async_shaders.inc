@@ -73,6 +73,7 @@ bool GfxRenderingAPIVulkan::RetunedSkipPendingDraw(
         return false;
     }
     ++async.Stats.SkippedDraws;
+    async.SkippedTotal.fetch_add(1U, std::memory_order_relaxed);
     // What later passes of this frame read from a drawn world draw: that the
     // target has a world (grass), and the camera it was drawn with.
     if (draw.Composition.Layer == Renderer3ds::PicaCompositionLayer::OpaqueWorld) {

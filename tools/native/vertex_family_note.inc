@@ -7,7 +7,7 @@ void NativePreparationScreen::DrawRetunedShaderNote(const Fast::Renderer3ds::Ret
     char text[128];
     if (note.Phase == State::Preparing) {
         mRetunedReadySeen = false;
-        std::snprintf(text, sizeof(text), "Preparing shaders: %zu / %zu (one time only, keep the app open)",
+        std::snprintf(text, sizeof(text), "Preparing shaders: %zu / %zu (keep the app open)",
                       note.Prepared, note.Parts);
     } else if (note.Phase == State::Ready) {
         if (!mRetunedReadySeen) {

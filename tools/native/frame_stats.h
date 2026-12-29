@@ -63,13 +63,25 @@ class FrameWindow {
 
 // Render-thread time spent waiting for shader work, since the last line.
 struct ShaderWaits {
-    uint64_t BlockedDraws = 0, CoverageBlocks = 0;
+    uint64_t BlockedDraws = 0, CoverageBlocks = 0, RawVulkanBlocks = 0;
     double BlockedMilliseconds = 0.0, MaximumBlockedMilliseconds = 0.0;
+    // Linking an always-available program's pipeline from prepared parts: no
+    // compile, but it is render-thread time (its sum is the renderer's counter).
+    double MaximumUberLinkMilliseconds = 0.0;
 
     void Blocked(double milliseconds) noexcept {
         ++BlockedDraws;
         BlockedMilliseconds += milliseconds;
         MaximumBlockedMilliseconds = std::max(MaximumBlockedMilliseconds, milliseconds);
+    }
+    void UberLink(double milliseconds) noexcept {
+        MaximumUberLinkMilliseconds = std::max(MaximumUberLinkMilliseconds, milliseconds);
+    }
+    // A background request that ended in the compiling Vulkan fallback
+    // instead: that pipeline was created on the render thread, in this call.
+    void RawVulkan(double milliseconds) noexcept {
+        ++RawVulkanBlocks;
+        Blocked(milliseconds);
     }
     // The outline coverage pipeline is acquired with the draw already under
     // way: only a wait long enough to be a compile is one.
@@ -79,6 +91,9 @@ struct ShaderWaits {
         Blocked(milliseconds);
     }
 };
+
+// The fixed settings of this test build, for the one RETUNED_BUILD line.
+inline constexpr char kBuildLabel[] = "st3";
 
 // Reports the audio output's underrun counter at most every ten seconds, and
 // only when it moved.

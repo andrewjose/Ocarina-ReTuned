@@ -61,6 +61,38 @@ def apply(root):
          '                }\n'
          '            }\n'
          '        }\n')
+    # The host's preparation screen stays up while draws are being left out:
+    # the first picture it uncovers is a whole one. The limit of that phase stays.
+    edit('include/fast/renderer3ds/pica_program_preparation.h',
+         '    bool UpscalerReady = true;\n',
+         '    bool UpscalerReady = true;\n'
+         '    // ReTuned: draws left out so far while their pipelines were prepared.\n'
+         '    uint64_t RetunedSkippedDraws = 0;\n')
+    edit(source + 'gfx_vulkan.cpp',
+         '    status.UpscalerReady = !mDlssPreparationPending.load();\n',
+         '    status.UpscalerReady = !mDlssPreparationPending.load();\n'
+         '    status.RetunedSkippedDraws = mRetunedAsync.SkippedTotal.load(std::memory_order_relaxed);\n')
+    host = '../../tools/oot3d/native_game_runtime/'
+    edit(host + 'oot3d_native_preparation_screen.h',
+         '    void ObserveFrame(double milliseconds, Clock::time_point now) noexcept {',
+         '    // drawsSkipped (ReTuned): the frame left draws out, so it is not a steady one yet.\n'
+         '    void ObserveFrame(double milliseconds, Clock::time_point now, bool drawsSkipped = false) noexcept {')
+    edit(host + 'oot3d_native_preparation_screen.h',
+         '        mSteadyFrames = milliseconds < kSteadyFrameMilliseconds ? mSteadyFrames + 1U : 0U;',
+         '        mSteadyFrames = milliseconds < kSteadyFrameMilliseconds && !drawsSkipped ? mSteadyFrames + 1U : 0U;')
+    edit(host + 'oot3d_native_a32_window_frame.cpp',
+         '  if (!preparationScreen.Done()) {\n'
+         '    preparationScreen.ObserveFrame(\n'
+         '        std::chrono::duration<double, std::milli>(completedFrameTime - lastCompletedFrameTime).count(),\n'
+         '        completedFrameTime);\n',
+         '  if (!preparationScreen.Done()) {\n'
+         '    static uint64_t retunedSkippedSeen = 0;\n'
+         '    const uint64_t retunedSkipped =\n'
+         '        programPreparation != nullptr ? programPreparation->PreparationStatus().RetunedSkippedDraws : 0U;\n'
+         '    preparationScreen.ObserveFrame(\n'
+         '        std::chrono::duration<double, std::milli>(completedFrameTime - lastCompletedFrameTime).count(),\n'
+         '        completedFrameTime, retunedSkipped != retunedSkippedSeen);\n'
+         '    retunedSkippedSeen = retunedSkipped;\n')
     # Before the draw completes its program on the render thread: may it wait for a later frame?
     edit(draw,
          '        if (selectedPipeline == nullptr) {\n'

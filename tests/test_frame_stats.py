@@ -33,8 +33,22 @@ class FrameStatsTests(unittest.TestCase):
         for field in ('seconds', 'frames', 'avg_ms', 'worst_ms', 'over50', 'over100', 'over250', 'blocked_draws',
                       'blocked_ms', 'max_blocked_ms', 'skipped_draws', 'deadline_blocks', 'ineligible_blocks',
                       'pending_max_ms', 'uber_draws', 'specialized_draws', 'coverage_blocks',
-                      'raw_vulkan_pipelines', 'uber_unavailable'):
+                      'raw_vulkan_pipelines', 'raw_vulkan_blocks', 'uber_link_ms', 'max_uber_link_ms',
+                      'uber_unavailable'):
             self.assertIn(field + '=', line)
+
+    def test_the_build_line_reports_the_numbers_the_patches_use(self):
+        line = (ROOT / 'tools/native/frame_stats.inc').read_text()
+        self.assertIn('"RETUNED_BUILD %s worker_nice=%d checkpoint_s=%lld async=%s family=%s threads=%s', line)
+        self.assertIn('kBuildLabel[] = "st3"', (ROOT / 'tools/native/frame_stats.h').read_text())
+        schedule = (ROOT / 'tools/native/pipeline_cache_schedule.h').read_text()
+        nice = [l.split('=')[1].strip(' ;') for l in schedule.splitlines() if 'kBackgroundWorkerNice =' in l]
+        self.assertEqual(len(nice), 1)
+        patch = (ROOT / 'tools/native/apply_pipeline_cache_checkpoint.py').read_text()
+        self.assertIn('static_cast<id_t>(gettid()), ' + nice[0] + ') != 0', patch)
+        self.assertIn('"/retuned_threads.on"', (ROOT / 'tools/native/android/big_cores.h').read_text())
+        self.assertIn('"retuned_threads.on"', line)
+        self.assertIn('RetunedLogBuild(VulkanShaderCacheDirectory());', (ROOT / 'tools/native/apply_frame_stats.py').read_text())
 
     def test_the_audio_line_names_every_field(self):
         patch = (ROOT / 'tools/native/apply_frame_stats.py').read_text()
