@@ -1,0 +1,47 @@
+// ReTuned: one line every 30 s about frame pacing and shader waits
+// (retuned_frame_stats.h), on the render thread at a frame boundary. The
+// shutdown report of these counters is rarely reached on a phone.
+void GfxRenderingAPIVulkan::RetunedFrameStatsTick() {
+    auto& stats = mRetunedFrameStats;
+    const auto now = std::chrono::steady_clock::now();
+    const auto& async = mRetunedAsync.Stats;
+    // mDrawCallCountThisFrame still counts the frame that just ended; a frame
+    // whose every draw was left out is a game frame too.
+    stats.Window.Frame(now, mDrawCallCountThisFrame != 0U || async.SkippedDraws != stats.SkippedAtFrame);
+    stats.SkippedAtFrame = async.SkippedDraws;
+    if (!stats.Window.Due(now)) return;
+    const auto& counters = mNativePicaPreparationCounters;
+    const auto count = [](uint64_t value) { return static_cast<unsigned long long>(value); };
+    if (stats.Window.Frames != 0U) {
+        const auto& before = stats.Counters;
+        const auto& asyncBefore = stats.Async;
+        char unavailable[160] = "", ineligible[200] = "";
+        size_t at = 0;
+        for (size_t index = 0; index < counters.UberUnavailable.size() && at < sizeof(unavailable); ++index)
+            at += static_cast<size_t>(std::snprintf(unavailable + at, sizeof(unavailable) - at, "%s%llu", index ? "/" : "",
+                count(counters.UberUnavailable[index] - before.UberUnavailable[index])));
+        at = 0;
+        for (size_t index = 0; index < async.Ineligible.size() && at < sizeof(ineligible); ++index)
+            at += static_cast<size_t>(std::snprintf(ineligible + at, sizeof(ineligible) - at, "%s%llu", index ? "/" : "",
+                count(async.Ineligible[index] - asyncBefore.Ineligible[index])));
+        std::fprintf(stderr,
+            "RETUNED_FRAME_STATS seconds=%.1f frames=%llu avg_ms=%.2f worst_ms=%.1f over50=%llu over100=%llu over250=%llu "
+            "blocked_draws=%llu blocked_ms=%.1f max_blocked_ms=%.1f skipped_draws=%llu deadline_blocks=%llu "
+            "ineligible_blocks=%llu pending_max_ms=%.0f uber_draws=%llu specialized_draws=%llu coverage_blocks=%llu "
+            "raw_vulkan_pipelines=%llu uber_unavailable=%s ineligible_by_reason=%s\n",
+            stats.Window.Seconds(now), count(stats.Window.Frames), stats.Window.AverageMilliseconds(),
+            stats.Window.WorstMilliseconds, count(stats.Window.Over50), count(stats.Window.Over100),
+            count(stats.Window.Over250), count(stats.Waits.BlockedDraws), stats.Waits.BlockedMilliseconds,
+            stats.Waits.MaximumBlockedMilliseconds, count(async.SkippedDraws - asyncBefore.SkippedDraws),
+            count(async.DeadlineBlocks - asyncBefore.DeadlineBlocks),
+            count(async.IneligibleBlocks - asyncBefore.IneligibleBlocks),
+            mRetunedAsync.Pending.TakeLongestMilliseconds(), count(counters.UberDraws - before.UberDraws),
+            count(counters.SpecializedDraws - before.SpecializedDraws), count(stats.Waits.CoverageBlocks),
+            count(mNativePicaVulkanPipelineCreations - stats.VulkanPipelines), unavailable, ineligible);
+    }
+    stats.Counters = counters;
+    stats.Async = async;
+    stats.VulkanPipelines = mNativePicaVulkanPipelineCreations;
+    stats.Waits = {};
+    stats.Window.Reset(now);
+}

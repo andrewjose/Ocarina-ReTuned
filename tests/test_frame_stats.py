@@ -1,0 +1,27 @@
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class FrameStatsTests(unittest.TestCase):
+    def test_frame_window_shader_waits_and_audio_underruns(self):
+        compiler = shutil.which('clang++') or shutil.which('g++')
+        if not compiler:
+            self.skipTest('C++ compiler unavailable')
+        with tempfile.TemporaryDirectory() as temp:
+            binary = pathlib.Path(temp) / 'frame-stats-test'
+            subprocess.run([compiler, '-std=c++20', '-Wall', '-Wextra', '-Werror',
+                            str(ROOT / 'tests/frame_stats.cpp'), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_the_log_line_names_every_field(self):
+        line = (ROOT / 'tools/native/frame_stats.inc').read_text()
+        for field in ('seconds', 'frames', 'avg_ms', 'worst_ms', 'over50', 'over100', 'over250', 'blocked_draws',
+                      'blocked_ms', 'max_blocked_ms', 'skipped_draws', 'deadline_blocks', 'ineligible_blocks',
+                      'pending_max_ms', 'uber_draws', 'specialized_draws', 'coverage_blocks',
+                      'raw_vulkan_pipelines', 'uber_unavailable'):
+            self.assertIn(field + '=', line)

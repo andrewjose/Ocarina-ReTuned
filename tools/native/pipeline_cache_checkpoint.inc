@@ -49,6 +49,8 @@ void GfxRenderingAPIVulkan::WritePipelineCacheCheckpoint(
 // the write to a short-lived thread; force writes inline, for the moment the
 // app is sent to the background.
 void GfxRenderingAPIVulkan::CheckpointPipelineCaches(bool force) {
+    // Forced when the app goes to the background: the pause is not a frame.
+    if (force) mRetunedFrameStats.Window.Suspend();
     if (mDevice == VK_NULL_HANDLE) return;
     const auto now = std::chrono::steady_clock::now();
     if (!force && (mPipelineCacheCheckpointBusy.load(std::memory_order_acquire) ||
