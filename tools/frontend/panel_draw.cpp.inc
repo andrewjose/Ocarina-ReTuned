@@ -126,6 +126,21 @@ void GraphicsSettingsPanel::Draw() {
             for(const auto& tab:SnapshotPanelTabs())if(tab->Group() && std::string_view(tab->Group())==kLightingSettingsGroup)lighting.push_back(tab);
             DrawLightingTab(lighting);
         }
+#ifdef __ANDROID__
+        if(const auto directory=RetunedFrontend::TestSwitchDirectory();!directory.empty()){
+            ImGui::SeparatorText("Test options");
+            for(const auto& option:RetunedFrontend::TestSwitches){
+                bool on=RetunedFrontend::TestSwitchOn(directory,option);
+                // A toggle row does not wrap its label: one too long for the row goes above it.
+                const bool fits=ImGui::CalcTextSize(option.Label).x<std::min(ImGui::GetContentRegionAvail().x,font*32)-font*4;
+                ImGui::PushID(option.Marker);
+                if(!fits)ImGui::TextWrapped("%s",option.Label);
+                if(RetunedFrontend::Toggle(fits?option.Label:"Enabled",&on))RetunedFrontend::SetTestSwitch(directory,option,on);
+                ImGui::PopID();
+            }
+            ImGui::TextWrapped("Restart the app to apply test options. Save your game first.");
+        }
+#endif
 #endif
         break;
       case SettingsPage::Audio: {

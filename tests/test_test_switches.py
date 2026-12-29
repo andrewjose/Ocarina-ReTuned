@@ -1,0 +1,32 @@
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class TestSwitchesTests(unittest.TestCase):
+    def test_marker_files_are_created_and_removed(self):
+        compiler = shutil.which('clang++') or shutil.which('g++')
+        if not compiler:
+            self.skipTest('C++ compiler unavailable')
+        with tempfile.TemporaryDirectory() as temp:
+            binary = pathlib.Path(temp) / 'test-switches-test'
+            subprocess.run([compiler, '-std=c++20', '-Wall', '-Wextra', '-Werror',
+                            str(ROOT / 'tests/test_switches.cpp'), '-o', str(binary)], check=True)
+            subprocess.run([str(binary), temp], check=True)
+
+    def test_markers_match_the_renderer_and_the_panel_draws_the_table(self):
+        switches = (ROOT / 'tools/frontend/test_switches.h').read_text()
+        for header in ('tools/native/async_shaders.h', 'tools/native/vertex_family.h'):
+            marker = [line.split('"')[1] for line in (ROOT / header).read_text().splitlines()
+                      if 'kSwitchOffName[]' in line]
+            self.assertEqual(len(marker), 1)
+            self.assertIn('"' + marker[0] + '", false}', switches)
+        panel = (ROOT / 'tools/frontend/panel_draw.cpp.inc').read_text()
+        self.assertIn('ImGui::SeparatorText("Test options")', panel)
+        self.assertIn('for(const auto& option:RetunedFrontend::TestSwitches)', panel)
+        staging = (ROOT / 'tools/frontend/panel_staging.py').read_text()
+        self.assertIn("'test_switches.h'", staging)
