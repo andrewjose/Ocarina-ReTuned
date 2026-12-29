@@ -10,6 +10,7 @@ from apply_runtime_safety import apply as apply_runtime_safety
 from apply_vulkan_texture_upload import apply as apply_vulkan_texture_upload
 from apply_pipeline_cache_checkpoint import apply as apply_pipeline_cache_checkpoint
 from apply_vertex_family import apply as apply_vertex_family
+from apply_async_shaders import apply as apply_async_shaders
 
 
 def apply(root):
@@ -20,6 +21,7 @@ def apply(root):
     apply_spirv_embedding(root)
     # Before the neutral shaders: they keep their empty-family guard only without it.
     apply_vertex_family(root)
+    apply_async_shaders(root)
     apply_neutral_shaders(root)
     apply_hd_font_sampling(root)
     apply_font_choices(root)
