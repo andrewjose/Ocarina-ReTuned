@@ -1,6 +1,6 @@
 # Ocarina ReTuned shader-stutter fix: documentation
 
-Current work: **st3** (this branch). Not built by CI, not run on a device.
+Current work: **st3** (this branch). Built and signed by CI on 2026-12-29 (build commit `60b513b`; runs and hash in RESUME.md). Not run on a device.
 
 Three levels, same facts, different depth. Pick the one that fits you.
 
@@ -35,6 +35,6 @@ Ocarina ReTuned (Android, built from the user's own game) freezes about half a s
 ## Where the sources are
 
 - This repository: the patch scripts (`tools/native/apply_*.py`, `tools/frontend/`), their headers, and the tests (`tests/`).
-- On Andrew's PC, `E:\Projects\Ocarina ReTuned Stutter Study\` (WSL: `/mnt/e/Projects/Ocarina ReTuned Stutter Study/`) holds the original study: `REPORT.md` (findings, options A to E), its own `RESUME.md` (st1 and st2 CI runs), the st1 and st2 patches as files, `e2e-synthetic-test.cpp` and `builds/` for downloaded APKs. Those files describe st1 and st2; they do not cover st3.
+- On Andrew's PC, `E:\Projects\Ocarina ReTuned Stutter Study\` (WSL: `/mnt/e/Projects/Ocarina ReTuned Stutter Study/`) holds the original study: `REPORT.md` (findings, options A to E), its own `RESUME.md` (st1 and st2 CI runs), the st1 and st2 patches as files, `e2e-synthetic-test.cpp` and `builds/` for downloaded APKs. The study's `REPORT.md` and patch files describe st1 and st2; the `docs/` folder there is a copy of this one and covers st3.
 
-**Next step:** push the st3 commits, run the full build, install, and do the test in level 3 section 12. One session with the exported log answers what the st1 run could not.
+**Next step:** download the signed APK, install, and do the test in level 3 section 12. One session with the exported log answers what the st1 run could not.
