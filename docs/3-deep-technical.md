@@ -727,3 +727,10 @@ Install note: the signature differs from the official app, so the official app m
 - Fetching issue #56: rate-limited; symptom taken from the brief.
 - Texture, driver loader and hot-path explanations: checked, ruled out (section 4).
 - Collecting the test evidence with logcat alone: the engine's lines go to the redirected stderr file, not logcat (section 9a).
+
+## 9e. st5 first field report (Flip 2, TurnipZ, 2026-12-29)
+
+- Stutter: Andrew saw none after rebuilding the cache (first impression; the longer-session frame stats were not collected, the log copied was the launch log and holds no `RETUNED_FRAME_STATS`).
+- New observation: brief black flashes on already-loaded objects (cuttable bushes), triggered by panning the camera, repeatable at the same angles. They stay with async OFF, so they are not caused by st5's skipping. Unknown whether older builds show it (not tested on st4).
+- Upstream: coccofresco/TriAevum issue #96 "Flickering objects" (open) may be the same bug; its text was not read. Check it first when this is resumed.
+- Open: HUD preset bug (Remake then ReFramed keeps manual jump = X) is unfixed.
