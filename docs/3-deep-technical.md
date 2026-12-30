@@ -454,6 +454,8 @@ Not checked: anything on a GPU or device; that `vkCreateGraphicsPipelines` from 
 
 ## 9d. st5: canonical replay is not a guest read-back
 
+> Review note: a flush redraws only its own pending draws. If the guest copies a target drawn by an earlier NativeFrame, an object skipped there is missing from the copy (pause background, savestate). Device checklist: clear caches, pause immediately in a new area, trigger a flashback or Sheik copy scene, save and load during pop-in; expect `skipped_draws>0` and lower `blocked_ms`.
+
 **Cause.** `PicaCompositionPurpose::NativeMemory` is set per published sequence by `oot3d_native_pica_presentation_scheduler.cpp` (`presentation = kind != DependencyFlush && kind != NativeFrame`). `NativeFrame` is the per-frame canonical replay into namespace 1 (`present=false`) and writes no guest memory; `DependencyFlush` precedes a guest raw `TextureCopy` and does. The renderer's `nativeMemoryOnly` (`Purpose() == NativeMemory`) also selects the canonical shader variant, so it is left alone. `Classify` tests `NativeMemoryOnly` before every other reason, so on this path every replay draw was `NativeMemory` and st4's skip never ran.
 
 **Edits** (all in `apply_async_shaders.py`, each anchor once, safe to apply twice; the full-tree hash is unchanged by a second application):

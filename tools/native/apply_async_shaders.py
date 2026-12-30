@@ -356,6 +356,7 @@ def apply(root):
     # ---- st5: a canonical replay of a guest frame may leave draws out like a presented one. ----
     # Only the NativeFrame execution (the per-frame background replay, which writes no guest memory)
     # sets the flag; a DependencyFlush (draws before a guest raw TextureCopy) keeps blocking.
+    # A flush guarantees only its own draws, not earlier replayed ones (review note, st5).
     edit('include/fast/renderer3ds/pica_composition.h',
          '    PicaCompositionPurpose Purpose = PicaCompositionPurpose::Presentation;\n',
          '    PicaCompositionPurpose Purpose = PicaCompositionPurpose::Presentation;\n'

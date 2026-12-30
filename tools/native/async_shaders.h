@@ -63,8 +63,9 @@ struct DrawFacts {
 };
 
 // Whether a draw of a NativeMemory sequence keeps the "guest memory" wait. The
-// canonical replay of a guest frame (NativeFrame) writes nothing the guest
-// reads, so its draws are judged like presented ones; the draws before a raw
+// canonical replay of a guest frame (NativeFrame) does not itself write guest
+// memory (a later raw copy or savestate may read its targets), so its draws are
+// judged like presented ones; the draws before a raw
 // guest copy (DependencyFlush) write guest memory and must stay complete.
 constexpr bool WaitsForGuestMemory(bool nativeMemoryOnly, bool canonicalReplay) noexcept {
     return nativeMemoryOnly && !canonicalReplay;
