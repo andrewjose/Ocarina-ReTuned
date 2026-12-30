@@ -13,7 +13,8 @@ This project is a set of changes to ReTuned that aim to remove those freezes. It
 
 - **st1**, the first test build, **was tried once** on a Snapdragon 865 handheld with the TurnipZ graphics driver. **It did not help.** The stutter was still there, no "preparing" step was noticed, and the sound may have crackled more than before (the device was new, so that is not certain). No log file was saved, so nobody knows why it did not help.
 - **st2** only added an easy way to get log files. It was never tried.
-- **st3** is the current work. It has been built into an installable app, but **has not been tried on a phone yet.** It adds a second way to avoid the freezes, and it is built so that one play session tells us what is going on.
+- **st3** added a second way to avoid the freezes, plus measurements and an easy log file. **It was tried once**, on 29 December 2026, on a Retroid Pocket Flip 2 with the TurnipZ v0.5.0 driver. **Nothing changed**: the freezes were still there. This time there was a log, and Andrew reported what it says: neither of the two freeze-avoiding features ever switched on. Each needs something from the graphics driver setup that this device did not provide.
+- **st4** is the current work. It makes the "show it a moment later" feature work without the missing part. It has been built into an installable app, and **has not been tried on a device.**
 
 ## Why the freezes happen
 
@@ -40,9 +41,17 @@ The engine ReTuned is based on hides that moment: it draws the new thing with a 
 | Switch | Normally | What it does |
 |---|---|---|
 | Show objects as soon as their shaders are ready (no freezes) | On | Item 4 above. Off = freeze as before |
-| Prepare shaders on first launch | On | Items 2 and 3. Off = no rebuilt pack |
+| Prepare shaders on first launch | On | Items 2 and 3. Off = no rebuilt pack. On the Flip 2 with TurnipZ v0.5.0 this feature is off either way |
 | Keep the game on the fast CPU cores | Off | Keeps the game on the phone's faster cores. Untested; may cost battery |
 | Clear shader caches at next start | Off | One time: the next start throws away everything built so far, to test a "first time" run again. Switches itself off. Saves and settings are not touched |
+
+**New in st4:**
+
+9. **The same trick, the plain way.** On the Flip 2 the game draws through the basic route to the graphics chip, and st3's "show it a moment later" only knew the other route. st4 teaches it the basic one, so the building of new programs moves to the background there too.
+10. **Things you have seen before show up at once.** On later starts the built programs are read back from storage, which takes a blink. The game now waits that blink (a few thousandths of a second) so the object is drawn right away. Right after entering a busy new place, a few objects may still show up one to three frames late.
+11. **A line that says what the device is missing.** The log now records why the other route is not available on this device. That is the open question from the st3 run.
+
+Two things stay as they were on this device. Menus, shadows and a few effects are never left out, so they can still cause a short freeze. And the "generic version" trick from item 2 stays off, because this driver lacks what it needs, so a new object is simply absent for a moment: it pops in.
 
 There is one more optional setting with no switch: building the game code with stronger optimisation. It needs a file placed by hand and the game setup run again, and it is untested (level 2 explains).
 
@@ -56,17 +65,30 @@ There is one more optional setting with no switch: building the game code with s
 
 **Privacy:** the log is raw. It names your device and may contain file paths. It sits in your public Download folder and stays there if you uninstall the app. The app does not upload it; it only leaves your phone if you send it.
 
+## How to test st4
+
+1. Install the st4 app over st3. No uninstall is needed, and your saves stay.
+2. Go to Settings > Graphics > Test options and turn on "Clear shader caches at next start". Close the app and start it again.
+3. Play for 5 minutes through different areas and a few fights. Watch for freezes, for objects that appear late or not at all, and listen to the sound.
+4. Press Home and wait a few seconds. The newest file in `Download/ReTuned` is the log of that session.
+5. For comparison: turn off "Show objects as soon as their shaders are ready", turn "Clear shader caches at next start" on again, restart, play the same route, press Home. That is a second log.
+6. Turn the first switch back on, leave the clear off, and start once more. In areas you already visited, objects should not show up late.
+
+Send both logs and what you saw. Level 3 says which lines to read.
+
 ## What you will notice
 
-- On the start menu, a line at the bottom: "Preparing shaders: 12 / 39 (keep the app open)", then "Shaders ready", or "Shader preparation is off:" with a reason. st1 showed nothing there, which is one possible reason no preparation was noticed.
-- How long the first preparation takes on a phone is **not known**. Later launches should be quick.
-- New objects may pop in a moment late in place of a freeze.
+- On the start menu, a line at the bottom. On the Flip 2 with TurnipZ v0.5.0 expect "Shader preparation is off:" with a reason. On a driver that supports it: "Preparing shaders: 12 / 39 (keep the app open)", then "Shaders ready".
+- If st4 does what it is meant to: new objects pop in a moment late in place of a freeze, mostly the first time you see them after clearing the caches.
 - Probably still some freezes: big new areas load other things too, and some drawing cannot be postponed.
+- If you pause in the very moment an object is not shown yet, it is also missing from the still picture behind the pause menu.
 
 ## Honest caveats
 
-- **st3 has never been run on a phone**, and the only build that was run (st1) did not help. Whether st3 does is a hypothesis.
-- What has been checked for st3: automated tests of the new logic on a computer, that the changes apply cleanly to the engine, and that the edited engine files still parse. The app also builds. Not checked: anything on a real device.
+- **st4 has never been run on a device**, and both builds that were run (st1 and st3) did not help. Whether st4 does is a hypothesis.
+- **Why the device lacks what st3 needed is not known.** It may be one missing driver feature or two unrelated ones. The st4 log has a line for it.
+- What has been checked for st4: automated tests of the new logic on a computer, including tests that run the background work on real threads under tools that catch memory and threading mistakes; that the changes apply cleanly to the engine; that the edited engine files still parse; and two separate reviews, which found nothing that blocks a test. The installable app has been built and signed. Not checked: anything on a real device, including how much pop-in there is and how long frames take.
+- With the generic-version trick off, a new object shows nothing at all until its program is ready. An object that is not shown yet may, on some setups, already cast its shadow.
 - Pop-in is a trade: no freeze, but an object missing for a moment. On a slow start of a big area, several things may appear one after another.
 - If the shader preparation is cut short five times in a row (app closed or killed), it switches itself off. Flipping the "Prepare shaders" switch resets that count.
 - **It replaces the official app.** The test build is signed with Andrew's own key, so Android will not install it over the official app. Uninstalling the official app **deletes its data**; back up your saves first. Test builds install over each other.
@@ -74,5 +96,5 @@ There is one more optional setting with no switch: building the game code with s
 
 ## Where things are
 
-- The code is in the fork `github.com/andrewjose/Ocarina-ReTuned`: st1 on branch `stutter-patches`, st2 on `stutter-patches-st2`. st3 on `stutter-review-st3`, with a signed test APK in that repository's build artifacts.
+- The code is in the fork `github.com/andrewjose/Ocarina-ReTuned`: st1 on branch `stutter-patches`, st2 on `stutter-patches-st2`. st3 on `stutter-review-st3`, st4 on `stutter-st4`. Signed test APKs come from that repository's build runs.
 - Start with [README.md](README.md).

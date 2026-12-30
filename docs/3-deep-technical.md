@@ -2,9 +2,9 @@
 
 Level 3 of 3, for graphics developers and reverse engineers. Other levels: [1-overview.md](1-overview.md), [2-engineer.md](2-engineer.md).
 
-Sourcing: for st1 and st2 (sections 1 to 9a), every address, line reference and number is taken from `REPORT.md`, `RESUME.md` or the patches in the study folder on Andrew's PC (`E:\Projects\Ocarina ReTuned Stutter Study\`). Line references there are the report's, against the pinned commits below, and were not re-verified against the upstream trees. Section 9b (st3) is written from this repository's sources and commit messages; its engine line numbers are omitted because the edits are anchored on text, not on lines.
+Sourcing: for st1 and st2 (sections 1 to 9a), every address, line reference and number is taken from `REPORT.md`, `RESUME.md` or the patches in the study folder on Andrew's PC (`E:\Projects\Ocarina ReTuned Stutter Study\`). Line references there are the report's, against the pinned commits below, and were not re-verified against the upstream trees. Sections 9b (st3) and 9c (st4) are written from this repository's sources and commit messages; their engine line numbers are omitted because the edits are anchored on text, not on lines.
 
-**Status.** st1 was run once on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, stutter remained, no preparation noticed, possibly new audio crackle; **no log exists**. st2 was never run. **st3 (this branch, section 9b) was built and signed by CI on 2026-12-29 and has not been run on a device.** See "Verified / not verified". **st4 (section 9c) is source only: not built, not run.**
+**Status.** st1 was run once on a Snapdragon 865 handheld with the TurnipZ driver: no improvement, stutter remained, no preparation noticed, possibly new audio crackle; **no log exists**. st2 was never run. **st3 (section 9b) was run once, on 2026-12-29, on a Retroid Pocket Flip 2 with TurnipZ v0.5.0: no change.** As Andrew reported it from the exported log, the stalls remained and neither async mode nor the vertex family turned on (`reason=no_owned_draws`, no pipeline libraries; section 9c.0). **st4 (this branch, section 9c) makes async mode work without the part that was missing. CI built and signed it on 2026-12-29 (runs in [RESUME.md](RESUME.md)); it has not been run on a device.** See "Verified / not verified".
 
 ## 0. Identity
 
@@ -15,9 +15,10 @@ Sourcing: for st1 and st2 (sections 1 to 9a), every address, line reference and 
 | Also read | TriAevum `main` `672d13f15cb336bc7651c861d23cf45924a9f936` (2026-11-12): no upstream fix |
 | Fork | `github.com/andrewjose/Ocarina-ReTuned`, branch `stutter-patches`, commit `ed70ac3f23ea3b6bd3df3da346b1c048e8003818` = main `508dc8e` + 3 patches + `remaining-hosts.yml` game-patch condition relaxed |
 | st2 | branch `stutter-patches-st2`, build commit `1cb7eda36c5908d5f5e3edf49cc44f0c5f8fb44b` = `ed70ac3` + `log-export.patch` (one file, `tools/native/android/StartupDiagnostics.java`, +132 lines). Later commits on the branch are docs only |
-| st3 | local commits on top of the st2 branch (`63acd9a`): eleven commits `6578354`..`bed39c8`, then `52676b8` "Make the test switches conclusive", then docs, then `60b513b` (a test fix), which is the build commit. Branch `stutter-review-st3`. Runs: host 52616903981, game-patch 52616907800, app 52619728737, sign 52620203455. Signed APK SHA-256 `dca072a6d5f97f39f474b9899263d23b55b0c9761ca13be89347617248fc98c4`, certificate SHA-256 `1df7dcc083788bfc23d2c6f94663a5d0e404d1faa1f189fc12a57daa9c497292` (same as st1 and st2) |
-| Test artifact | `Ocarina-ReTuned-stutterfix-signed` (`Ocarina-ReTuned-stutterfix-signed.apk`). st1 was installed and run once; st2 never. st2 SHA-256 `69577d68286b0e299927ebc218f35b66e52dde53a79d03b36059ff8a0da1afc2`; st1 SHA-256 `71462774c5d5a8542c1a63bb335f0bc2b662c09ca10fc04e94d7eb8c4534b212` |
-| Target device | Snapdragon 865 / Adreno 650 with a Turnip driver (the study named a Retroid Pocket Flip 2; the st1 run used the TurnipZ driver build), package `io.github.otpr26.ocarinaretuned` |
+| st3 | local commits on top of the st2 branch (`63acd9a`): eleven commits `6578354`..`bed39c8`, then `52676b8` "Make the test switches conclusive", then docs, then `60b513b` (a test fix), which is the build commit. Branch `stutter-review-st3`. Runs: host 52616903981, game-patch 52616907800, app 52619728737, sign 52620203455. Signed APK SHA-256 `dca072a6d5f97f39f474b9899263d23b55b0c9761ca13be89347617248fc98c4`, certificate SHA-256 `1df7dcc083788bfc23d2c6f94663a5d0e404d1faa1f189fc12a57daa9c497292` (same as st1 and st2). Run once on a device (9c.0) |
+| st4 | branch `stutter-st4`: `18b08fd` "Skip draws until ready on the plain Vulkan path too" and `bdfa2e5` "Draw at once what a warm cache holds, space late waits, leave quickly" on top of st3's `389412d`. Build commit `bdfa2e54dc861fda1851087b3321b912564d6888`; later commits are docs only. Runs and APK hash: [RESUME.md](RESUME.md) |
+| Test artifact | `Ocarina-ReTuned-stutterfix-signed` (`Ocarina-ReTuned-stutterfix-signed.apk`). st1 and st3 were each installed and run once; st2 never. st2 SHA-256 `69577d68286b0e299927ebc218f35b66e52dde53a79d03b36059ff8a0da1afc2`; st1 SHA-256 `71462774c5d5a8542c1a63bb335f0bc2b662c09ca10fc04e94d7eb8c4534b212` |
+| Target device | Retroid Pocket Flip 2 (Snapdragon 865 / Adreno 650) with the TurnipZ driver, v0.5.0 at the st3 run; package `io.github.otpr26.ocarinaretuned` |
 | Upstream symptom source | GitHub issue #56 (task brief only; the page could not be fetched, so whether the hitch returns after a restart is unconfirmed) |
 
 `TriAevum:` paths below are in the second repo, `ReTuned:` in the first. `r3ds/` = `runtime/three_ds_recomp/`.
@@ -38,7 +39,7 @@ Per-miss cost components:
 1. GLSL to SPIR-V by shaderc at the performance level (`r3ds/src/fast/renderer/shaderc_compiler.cpp:167, 238`). ReTuned launches without `--pica-parametric-tev` (`ReTuned: tools/native/rom_setup.py:824-830`), so fragment programs are specialised per TEV config and miss the built-in fragment artifacts (`gfx_vulkan_shaders.cpp:372-385`, logged `TRIAEVUM_FRAGMENT_ARTIFACT_MISS`). Vertex and fragment compile sequentially in one task (`gfx_vulkan_pica_pipelines.cpp:31-58`).
 2. Driver pipeline creation through NRI (`r3ds/src/fast/renderer3ds/nri_pica_pipeline_bridge.cpp:666-675`). Upstream Android numbers (`TriAevum: ports/android/SHADER_PREPARATION.md`, "Device Qualification"): 500 pipelines in 94.6 s empty-cache on Adreno 830 (about 0.19 s each) vs 0.98 s warm.
 
-The shaderc/driver split of the ~0.5 s observed freeze is an estimate; no device timing exists. Not proven: whether Turnip lands in `hybrid` or is downgraded to `complete` for lack of graphics pipeline libraries (`gfx_vulkan_lifecycle.cpp:271-276`); outcome is the same either way for the unpatched build.
+The shaderc/driver split of the ~0.5 s observed freeze is an estimate; no device timing exists. Not proven: whether Turnip lands in `hybrid` or is downgraded to `complete` for lack of graphics pipeline libraries (`gfx_vulkan_lifecycle.cpp:271-276`); outcome is the same either way for the unpatched build. (The st3 field report, section 9c.0, says no pipeline libraries on TurnipZ v0.5.0, so `complete`.)
 
 ## 2. Finding 2: pipeline caches written only at shutdown (mechanism proven, Android consequence unproven)
 
@@ -237,7 +238,7 @@ Independent of all three, the first `uber_unavailable` slot (no parametric progr
 
 **What "pending" is.** Either the specialised attempt returned `specializedPending` (its pipeline id is remembered in `retunedPendingPipeline`), or the program itself still has a `Preparation` and the mode is not `Uber`. The outline coverage pipeline, which upstream acquires blocking after the draw's uploads, is requested in the background at selection time and counts as pending too.
 
-**Preconditions** (`ConfigureRetunedAsyncShaders`, at the end of device initialisation): `mPreparationQueue` exists, `mNriPicaPipelineBridge.OwnedDrawsEnabled()`, mode `Complete` or `Hybrid`. Otherwise `state=off reason=no_queue|no_owned_draws|mode`. Switch resolution (`ResolveSwitch`): marker file `retuned_async_shaders.off` wins (`reason=switch`), then `RETUNED_ASYNC_SHADERS=0|1` (`reason=env`), then the platform default: on for `__ANDROID__` (`reason=default`), off elsewhere (`reason=platform`).
+**Preconditions** (`ConfigureRetunedAsyncShaders`, at the end of device initialisation): `mPreparationQueue` exists, `mNriPicaPipelineBridge.OwnedDrawsEnabled()`, mode `Complete` or `Hybrid`. Otherwise `state=off reason=no_queue|no_owned_draws|mode`. (st4 drops the owned-draws condition and the `no_owned_draws` reason: section 9c.1. On the one device tested, this condition is what kept st3's async mode off.) Switch resolution (`ResolveSwitch`): marker file `retuned_async_shaders.off` wins (`reason=switch`), then `RETUNED_ASYNC_SHADERS=0|1` (`reason=env`), then the platform default: on for `__ANDROID__` (`reason=default`), off elsewhere (`reason=platform`).
 
 **Eligibility** (`Classify(DrawFacts)`; the enum order is the order of the `ineligible_by_reason` slots):
 
@@ -254,9 +255,9 @@ Independent of all three, the first `uber_unavailable` slot (no parametric progr
 | 8 | `ProjectedShadow` | `Composition.NativeProjectedShadow` |
 | 9 | `OffscreenTarget` | not `Oot3d::IsNativeTopScreenTarget(...)`: may be sampled by later frames |
 
-**Deadline** (`PendingTracker`, render thread only). `kDeadline = 8000 ms` of wall-clock time per key. Keys: the pending pipeline id, or the program's address with bit 63 set while its pipeline cannot be requested yet; a pipeline inherits its program's first-seen time, so the two phases share one deadline. The clock restarts if the key was not observed for more than 2 s, unless at most 8 frames passed and the gap is under 20 s (a slow frame is not a pause; time off screen or in the background is not waiting). Past the deadline `Observe` returns `Block` and the draw completes as before, at most one `Block` per frame (others keep skipping until the next frame). At most 512 entries, pruned by age.
+**Deadline** (`PendingTracker`, render thread only). `kDeadline = 8000 ms` of wall-clock time per key. Keys: the pending pipeline id, or the program's address with bit 63 set while its pipeline cannot be requested yet; a pipeline inherits its program's first-seen time, so the two phases share one deadline. The clock restarts if the key was not observed for more than 2 s, unless at most 8 frames passed and the gap is under 20 s (a slow frame is not a pause; time off screen or in the background is not waiting). Past the deadline `Observe` returns `Block` and the draw completes as before. st3: at most one `Block` per frame. st4 (`bdfa2e5`, both paths): at most one `Block` per `kBlockSpacing = 1000 ms` of wall-clock time; the others keep skipping until then. With many keys past the deadline at once, st3's rule gave a wait in every frame. At most 512 entries, pruned by age.
 
-**Cost.** Pop-in. A skipped draw contributes nothing to colour, depth or motion data for that frame. Not assessed on a device: how visible it is, and whether any draw class that should have been excluded is missing from the table.
+**Cost.** Pop-in. A skipped draw contributes nothing to colour, depth or motion data for that frame. Two cases this leaves, known from reading and first exercised by st4: a left-out object can still cast its directional shadow (only when NRI is there, so not on the plain Vulkan path), so a shadow can show before its object; and anything that captures the frame while a draw is left out (the pause background, for one) keeps the picture without it. Not assessed on a device: how visible it is, and whether any draw class that should have been excluded is missing from the table.
 
 **First frames.** `Runtime::SkippedTotal` (atomic, incremented on the render thread per skipped draw) is exposed as `PicaPreparationStatus::RetunedSkippedDraws` through `PreparationStatus()`. The host compares it across frames and passes `drawsSkipped` to `NativePreparationScreen::ObserveFrame`, which then resets `mSteadyFrames`; `kSteadyFrames = 10`, `kSteadyFrameMilliseconds = 100`, and the `kFirstFramesLimitSeconds = 30` cap are upstream's and unchanged. With a render worker the host can see a frame's skips one frame late.
 
@@ -270,7 +271,7 @@ Start-menu line through a new virtual `PicaProgramPreparationBackend::RetunedSha
 
 ### 9b.4 Log lines added by st3
 
-`RETUNED_BUILD st3 worker_nice=8 checkpoint_s=120 async=on|off family=on:<programs>|off:<reason> threads=on|off`: once, at the end of device initialisation (`RetunedLogBuild`). `family` is the state after `LoadRetunedVertexFamily` and before first-launch seeding, so a first launch reads `on:0`. `threads` is what was requested (marker or `RETUNED_THREADS=1`, Android only); the `RETUNED_THREADS` lines say what happened.
+`RETUNED_BUILD st3 worker_nice=8 checkpoint_s=120 async=on|off family=on:<programs>|off:<reason> threads=on|off`: once, at the end of device initialisation (`RetunedLogBuild`). `family` is the state after `LoadRetunedVertexFamily` and before first-launch seeding, so a first launch reads `on:0`. `threads` is what was requested (marker or `RETUNED_THREADS=1`, Android only); the `RETUNED_THREADS` lines say what happened. st4 prints `st4` and a path after `async=on` (9c.4).
 
 `RETUNED_FRAME_STATS`, every 30 s at a frame boundary on the render thread (`RetunedFrameStatsTick`, before the per-frame counters are cleared), all values for that interval:
 
@@ -279,7 +280,7 @@ Start-menu line through a new virtual `PicaProgramPreparationBackend::RetunedSha
 | `seconds`, `frames`, `avg_ms`, `worst_ms`, `over50`, `over100`, `over250` | Wall time from one frame start to the next, counted only when the frame that ended drew the game or skipped draws (not the start menu, a preparation screen, or the pause in the background) |
 | `blocked_draws`, `blocked_ms`, `max_blocked_ms` | Draws that completed their program on the render thread, plus coverage and raw-Vulkan blocks below |
 | `skipped_draws` | Left out by async mode |
-| `deadline_blocks` | Waited after the 8 s deadline |
+| `deadline_blocks` | Waited after the 8 s deadline (st4: at most one a second) |
 | `ineligible_blocks`, `ineligible_by_reason=a/b/..` | Pending draws that had to wait, by the slots of section 9b.1 |
 | `pending_max_ms` | Longest time any key had been pending |
 | `uber_draws`, `specialized_draws` | Draws on always-available and on specialised programs |
@@ -328,19 +329,37 @@ st1 changed no audio code. If the crackle is new, candidates are CPU contention 
 
 ## 9c. st4: async mode without owned draws (the plain Vulkan path)
 
-**Not built by CI and not run on a device when this was written.** Written from this repository's sources; what was checked is listed at the end of the section.
+**Built and signed by CI (runs in [RESUME.md](RESUME.md)); not run on a device.** Written from this repository's sources; what was checked is listed at the end of the section. 9c.1 to 9c.3 describe the first commit (`18b08fd`) with the second (`bdfa2e5`) worked in; 9c.1a is the second commit's short wait.
 
 ### 9c.0 Why
 
-A field log of st3 on the target device (Snapdragon 865, TurnipZ) was reported as `RETUNED_ASYNC_SHADERS state=off reason=no_owned_draws`; the log itself is not in this repository. That reason means `mNriPicaPipelineBridge.OwnedDrawsEnabled()` was false: no draw is bound through the NRI bridge, so every pipeline is created by `vkCreateGraphicsPipelines` at the end of `GetOrCreateNativePicaPipeline` (`gfx_vulkan_pica_pipelines.cpp`), on the render thread, and `gfx_vulkan_lifecycle.cpp` downgrades the mode to `complete`. Per new material that path did three things on the render thread: wait for the vertex SPIR-V task it had just queued to a nice-8 thread (`AdoptNativePicaProgram(.., true)`), compile the combined-sampler fragment program (`EnsureNativePicaVulkanShaderModules`), and create the pipeline. st3's async mode covered none of it. Why the NRI path is unavailable on that device is unknown; 9c.5 adds the line that will say.
+**The st3 field result (2026-12-29).** One run on a Retroid Pocket Flip 2 (Snapdragon 865, Adreno 650) with TurnipZ v0.5.0. As Andrew reported it from the exported log: the stalls remained; async mode and the vertex family never turned on; `RETUNED_ASYNC_SHADERS state=off reason=no_owned_draws`; no pipeline libraries. The log and his `FIELD-RESULT.md` are on his PC (`E:\Projects\Ocarina ReTuned Stutter Study\logs\st3-flip2-2026-12-29\`). Neither they nor his hand-over note `DUET-HANDOFF-st4.md` were read by the session that wrote st4; everything below about that run rests on the report, everything about the code on source.
+
+**Two st3 assumptions this corrects.** (1) That this driver offers pipeline libraries. Upstream Turnip 25.2.8 source does for the Adreno 650 (API 1.3, `VK_EXT_graphics_pipeline_library`, `VK_KHR_pipeline_library`, `VK_EXT_extended_dynamic_state`: `tu_device.cc`); TurnipZ v0.5.0 on this device does not report them. (2) That async mode would turn on there. It did not, for a different reason.
+
+**What `no_owned_draws` means.** `mNriPicaPipelineBridge.OwnedDrawsEnabled()` was false (`nri_pica_pipeline_bridge.cpp:1449-1451`: owned draws on and a descriptor pool for every frame slot). No draw is bound through the NRI bridge, so every pipeline is created by `vkCreateGraphicsPipelines` at the end of `GetOrCreateNativePicaPipeline` (`gfx_vulkan_pica_pipelines.cpp`), on the render thread, and `gfx_vulkan_lifecycle.cpp` downgrades the mode to `complete`. Per new material that path did three things on the render thread: wait for the vertex SPIR-V task it had just queued to a nice-8 thread (`AdoptNativePicaProgram(.., true)`), compile the combined-sampler fragment program (`EnsureNativePicaVulkanShaderModules`), and create the pipeline. st3's async mode covered none of it.
+
+**It is not caused by the missing libraries.** The two flags are computed separately. Without libraries but with NRI, st3's async mode would have been on, in `complete` mode. From source, owned draws are off when one of these holds:
+
+| Cause | Where |
+|---|---|
+| NRI interop did not initialise: `mSynchronization2Enabled` false (API below 1.2, or `VK_KHR_synchronization2` not offered by that name, or its feature 0) | `gfx_vulkan_device.cpp:308-336`, `nri_interop_context.cpp:533-536` |
+| NRI interop did not initialise: `nriCreateDeviceFromVKDevice` failed, or `nriGetInterface` for Core or WrapperVK failed | `nri_interop_context.cpp:600-612` |
+| Switched off by `OOT3D_GRAPHICS_NRI_PICA_PIPELINES=0` or `OOT3D_GRAPHICS_NRI_PICA_DRAWS=0` (the app sets neither) | `gfx_vulkan_lifecycle.cpp:248-259` |
+| `CreatePipelineLayout` failed in the bridge | `nri_pica_pipeline_bridge.cpp:379-387` |
+| `AddDescriptorPool` failed for a frame slot (512 sets a pool); the bridge stays available, owned draws go off | `nri_pica_pipeline_bridge.cpp:394-407` |
+
+The libraries flag (`gfx_vulkan_device.cpp:337-359`) needs the three extension names, their features, `fragmentStoresAndAtomics` and `mDynamicRenderingEnabled`. Its only input shared with the NRI flag is the API version test. So **one single cause would explain both symptoms**: the driver not offering Vulkan 1.2, or not offering `VK_KHR_synchronization2` and `VK_KHR_dynamic_rendering` as the extensions the engine asks for by name. Otherwise there are two separate causes. Which it is on that device is **unknown until an st4 log**: 9c.5 adds the line that prints it. (The engine's own reasons are `SPDLOG_INFO` lines, which release logs do not keep.)
+
+**A latent bug found on the way, not fixed.** NRI's adapter lookup (`UpdateAdaptersVK`, NRI `Creation.cpp:318` at commit `4b485316`) always opens the stock `libvulkan.so`, not the loader the app selected, and matches adapters by device UUID. With a custom Turnip package no adapter matches and the adapter description stays zeroed (`Creation.cpp:1031-1033`). As far as traced this is not fatal. Not verified: how the Android loader filters what it reports (its source could not be fetched).
 
 ### 9c.1 What changes
 
 `ConfigureRetunedAsyncShaders` no longer turns the mode off for want of owned draws. It sets `Runtime::RawVulkan = !OwnedDrawsEnabled()`; `reason=no_owned_draws` no longer exists. With `RawVulkan` set and the mode on:
 
 1. **Eligibility is decided before the program is looked up.** `SubmitPicaDraw` calls `RetunedRawDrawReason(draw, nativeMemoryOnly)`: `Classify` of the same `DrawFacts` as in 9b.1 (now built by `RetunedDrawFacts`) with `Pending` set. `retunedRawBackground` is true for `Reason::Eligible` only.
-2. **A draw that may not be left out never goes through a preparation thread.** On a program-cache miss its `PrepareNativePicaProgram` runs on the render thread (no task), so `AdoptNativePicaProgram(.., false)` adopts at once and the first `GetOrCreateNativePicaPipeline` call creates the pipeline in place. This is the st3 work without the hand-over to a nice-8 thread.
-3. **A draw that may be left out prepares everything in the background.** Its program task also resolves the combined-sampler fragment SPIR-V (`NativePicaProgramPreparation::RetunedRawFragment`, an owned copy of the source; `RetunedPrepareRawFragment` calls `ResolveNativePicaShaderSpirv(source, Fragment, false, "native_pica_fallback.frag")`, the call `EnsureNativePicaVulkanShaderModules` made). `AdoptNativePicaProgram` moves the result into `NativePicaShaderProgram::RetunedRawFragmentSpirv`; `EnsureNativePicaVulkanShaderModules` consumes it through `RetunedTakeRawFragment` (moved out, so it is freed once the modules exist). The pipeline is then requested with the new trailing argument `retunedRawBackground` of `GetOrCreateNativePicaPipeline`: `RetunedRequestRawPipeline` creates the two shader modules (two `vkCreateShaderModule` calls, no compile), copies everything the create info reads into a `RetunedRawPipelineDescription` and submits a job; the call returns with `*pending = true` and the draw is left out through the unchanged `RetunedSkipPendingDraw` (same deadline, same one block per frame, same preparation-screen rule).
+2. **A draw that may not be left out never goes through a preparation thread.** On a program-cache miss its `PrepareNativePicaProgram` runs on the render thread (no task), so `AdoptNativePicaProgram(.., false)` adopts at once and the first `GetOrCreateNativePicaPipeline` call creates the pipeline in place. This is the st3 work without the hand-over to a nice-8 thread. Nothing is postponed for these draws, so a new material on one of them is still a wait of the full compile.
+3. **A draw that may be left out prepares everything in the background.** Its program task also resolves the combined-sampler fragment SPIR-V (`NativePicaProgramPreparation::RetunedRawFragment`, an owned copy of the source; `RetunedPrepareRawFragment` calls `RetunedCompileRawFragment`, which makes the call `EnsureNativePicaVulkanShaderModules` made, `ResolveNativePicaShaderSpirv(source, Fragment, false, "native_pica_fallback.frag")`, and counts it and its time). `AdoptNativePicaProgram` moves the result into `NativePicaShaderProgram::RetunedRawFragmentSpirv`; `EnsureNativePicaVulkanShaderModules` consumes it through `RetunedTakeRawFragment` (moved out, so it is freed once the modules exist). The pipeline is then requested with the new trailing argument `retunedRawBackground` of `GetOrCreateNativePicaPipeline`: `RetunedRequestRawPipeline` creates the two shader modules (two `vkCreateShaderModule` calls, no compile), copies everything the create info reads into a `RetunedRawPipelineDescription` and submits a job; the call returns with `*pending = true` and the draw is left out through the unchanged `RetunedSkipPendingDraw` (same deadline, same spacing of deadline blocks, same preparation-screen rule), unless the short wait of 9c.1a finds the work done.
 4. **A program whose fragment program nobody compiled** (made for a draw that could not be left out and that did not get as far as its modules, or one that needed no preparation task) gets a second, fragment-only job when a draw that may be left out first needs its pipeline (`mRetunedRawFragments`, keyed by the program's node address).
 5. **The outline coverage pipeline** is requested in the background together with the main pipeline (both while the main one is pending and once it is ready), only for a draw that may be left out. For any other draw on this path it is created where upstream creates it (after the uploads), so its time stays in `coverage_blocks`.
 
@@ -350,13 +369,24 @@ A field log of st3 on the target device (Snapdragon 865, TurnipZ) was reported a
 
 **Interaction with the ReFramed renderer port.** `tools/reframed/apply_renderer_port.py` runs after the common port in every workflow and anchors on the line `    EnsureNativePicaVulkanShaderModules(draw, shader);` to put its vertex-format check in front of it. That line is therefore left standing alone: the request is inserted above it (anchored on the `Libraries` return) and the creation block is replaced below it. Because that check now comes after the request, `RetunedRequestRawPipeline` checks the attribute formats itself and declines (the caller then throws as before).
 
+### 9c.1a The short wait after a request (`GraceBudget`, `bdfa2e5`)
+
+With `18b08fd` alone every new material was left out for at least one frame, also on a later start where its SPIR-V comes from the shader cache and its pipeline from the pipeline cache within a millisecond or two. `Retuned::AsyncShaders::GraceBudget` (`async_raw_jobs.h`; member `mRetunedGrace`, render thread only) removes most of that:
+
+- `Wait(frame, done)`: if `done()` is not yet true, poll it every 50 µs for at most `kPerJob = 2 ms`, and for at most `kPerFrame = 4 ms` summed over one frame (`mFrameCounter`). Returns whether the work was done.
+- Called in three places, each right after the request and never again for the same work: after a program task is queued for a draw that may be left out (`RetunedGraceForProgram`), after a fragment-only job is requested, and after a pipeline job is requested. A pipeline that finished in time is adopted through `RetunedPollRawPipeline` in the same call and the draw is drawn in that frame. `RawJobs::Done(key)` is the new non-consuming test.
+- A draw that is already being left out is not waited for again, so a real compile costs the render thread at most 4 ms in the frame of its request and nothing after.
+- The wait is not counted as a block: it has its own fields (9c.4).
+
+**What to expect, not measured.** One draw needs up to three pieces of work in sequence (program, perhaps a fragment program, pipeline), and a frame has 4 ms for all new materials together. With a warm cache a single new material mostly draws at once. After a scene change with dozens of new materials the budget runs out, and some of them still arrive 1 to 3 frames late. With a cold cache nearly everything is left out as before.
+
 ### 9c.2 Jobs (`async_raw_jobs.h`, installed as `fast/renderer3ds/retuned_async_raw_jobs.h`)
 
-`Retuned::AsyncShaders::RawJobs<Result, Queue>`: one job per 64-bit key, render thread only. `Request` (no second job for a key; refused for a key that failed), `Poll` (never waits; `None`, `Pending`, `Ready` with the result moved out, `Failed`), `Complete` (uses the queue's `Complete`: runs a task no worker started on the calling thread, otherwise waits), `MarkFailed`, `Reset`. The work is `bool(Result&)`, owns what it reads, and its run time is measured where it runs. A failed job is remembered and never requested again.
+`Retuned::AsyncShaders::RawJobs<Result, Queue>`: one job per 64-bit key, render thread only. `Request` (no second job for a key; refused for a key that failed), `Done` (a job exists and is over), `Poll` (never waits; `None`, `Pending`, `Ready` or `Failed`, both with the result moved out, so a failure can say why), `Complete` (uses the queue's `Complete`: runs a task no worker started on the calling thread, otherwise waits), `MarkFailed`, `Reset`. The work is `bool(Result&)`, owns what it reads, and its run time is measured where it runs. A failed job is remembered and never requested again.
 
 Two instances: `mRetunedRawPipelines` (key: pipeline record id; result: `VkPipeline` and `VkResult`) and `mRetunedRawFragments` (key: program node address; result: SPIR-V words). No thread is added: the jobs are tasks of the existing `PicaPreparationQueue` (two threads at nice 8 on an eight-core device).
 
-In `GetOrCreateNativePicaPipeline`, after the record is found not ready, `RetunedPollRawPipeline`: job pending and the caller may wait: `*pending`; job pending and the caller may not (a draw that cannot be left out, blocking acquisition, `requireVulkan`, the deadline block): `Complete`, then adopt; ready: `record.Vulkan` is set and `mNativePicaVulkanPipelineCreations` counted; failed: one `RETUNED_RAW_ASYNC state=pipeline_failed pipeline= result=` line, and the call goes on to the synchronous creation, which throws through `CheckNativeVk` as it always did. So a draw that cannot be left out never creates a second pipeline for a record a job is creating, and none uses a half-made one.
+In `GetOrCreateNativePicaPipeline`, after the record is found not ready, `RetunedPollRawPipeline`: job pending and the caller may wait: `*pending`; job pending and the caller may not (a draw that cannot be left out, blocking acquisition, `requireVulkan`, the deadline block): `Complete`, then adopt; ready: `record.Vulkan` is set and `mNativePicaVulkanPipelineCreations` counted; failed: one `RETUNED_RAW_ASYNC state=pipeline_failed pipeline= result=` line (`result` is the job's real `VkResult` since `bdfa2e5`; before, the value was dropped with the failed job and the line printed the default), and the call goes on to the synchronous creation, which throws through `CheckNativeVk` as it always did. So a draw that cannot be left out never creates a second pipeline for a record a job is creating, and none uses a half-made one.
 
 **Failures.** Pipeline: above; later calls for that record go straight to the synchronous path. Fragment compile (in the program task or in a fragment job): `RETUNED_RAW_ASYNC state=fragment_failed error="..."`, the program is marked failed in `mRetunedRawFragments`, and from then on `RetunedRequestRawPipeline` declines for it, so the draw compiles on the render thread and reports the error exactly as before (every frame it is submitted, as upstream does). A program whose vertex SPIR-V is empty (its compile failed) is declined the same way. No background work is repeated for a failed key and no draw stays skipped: a declined request is a synchronous attempt in the same call.
 
@@ -370,7 +400,7 @@ In `GetOrCreateNativePicaPipeline`, after the record is found not ready, `Retune
 | `ClearShaderCache` (`gfx_vulkan.cpp`) | native PICA pipelines via `DestroyGraphicsPipelines`; the Fast3D shader modules (`mShaders`, not PICA programs) | the row above; no job reads `mShaders` |
 | MSAA change (`ApplyNativePicaSampleCount`, `gfx_vulkan_pica.cpp`) | pipelines, then both native PICA render passes, which are recreated | `DestroyNativePicaPipelines` runs before the render passes are destroyed, so the reset has drained every job that holds one. PICA programs and their modules survive; fragment jobs (no device object) continue |
 | `DestroyNativePicaShaderResources` (`gfx_vulkan_pica.cpp`; called only from `Shutdown`) | every PICA program's modules, the three program maps, `mNativePicaPipelineLayout`, both render passes | `RetunedResetRawAsync(true)` right after `EndNativePicaRenderPass()`: pipeline and fragment jobs gone before the first module is destroyed; program-address keys end here |
-| `Shutdown` (`gfx_vulkan_lifecycle.cpp`) | the above, then `mPipelineCache`, then the device | upstream drains the preparation queue twice before (`Drain` runs queued jobs, so their pipelines reach the cache that is stored); then the two rows above; `vkDestroyPipelineCache` comes after both |
+| `Shutdown` (`gfx_vulkan_lifecycle.cpp`) | the above, then `mPipelineCache`, then the device | first `RetunedStopRawAsync()` (below), then upstream drains the preparation queue twice, then the two rows above; `vkDestroyPipelineCache` comes after both |
 | `ConfigureNativePicaAotShaders` (`gfx_vulkan_shaders.cpp`) | clears the AOT pack and inventories a resolve reads | called from `Init` before the device is created; it drains the queue itself, and after a `Shutdown` no job exists |
 | `EnsureNativePicaVulkanShaderModules` / prewarm error paths | a module created in that call and not yet stored in a program | never visible to a job |
 | swapchain recreation, backgrounding (`WaitForIdle`) | presentation pipelines and framebuffers only | nothing a job reads; `vkGetPipelineCacheData` on the checkpoint thread and pipeline creation with the same cache need no external synchronisation (the cache is created without `EXTERNALLY_SYNCHRONIZED`) |
@@ -379,16 +409,19 @@ There is no device-loss path in the renderer and no place that destroys a single
 
 A reset at a settings change can wait for at most the jobs under way on the queue's threads (queued ones are dropped).
 
+**Shutdown (`bdfa2e5`).** `RetunedStopRawAsync()` is the first step of `Shutdown`, before upstream's drain: it sets `Runtime::Stopping` and calls `RetunedResetRawAsync(true)`. Queued pipeline and fragment jobs are dropped, those under way are waited for. The drain that follows still runs queued program tasks, so queued vertex work finishes (and reaches the SPIR-V cache), but `RetunedCompileRawFragment` returns empty while `Stopping` is set. With `18b08fd` alone the drain ran every queued compile before the app could leave. Cost: what was queued at that moment is compiled in the next session instead. `ConfigureRetunedAsyncShaders` clears the flag at the next initialisation.
+
 **`ResolveNativePicaShaderSpirv` on a preparation thread for the `Fragment` stage.** Read, not run: the header declares it thread-safe and upstream already calls it there for `Vertex` and `NriFragment`. For `Fragment` the code path is the same as for `NriFragment` except the `separateSamplers` argument of `FindPicaBuiltInFragmentSpirv` (a search of three tables built once behind function-local statics). It touches `mNativeFragmentArtifactHits`, `mPicaAotShaderHits`, `mPicaAotShaderMisses` (atomics), the two logged-identity sets (under `mPicaAotShaderLogMutex`), `mPicaAotShaderPack` (read only after `Init`), `mPicaAotShaderStrict` and the inventory's `Enabled()` (read only), and `mCompiledShaderCache.Resolve` (documented for preparation threads in `spirv_cache.h`). The render thread never compiles a source a job is compiling: it completes the job instead.
 
 ### 9c.4 Statistics and log lines
 
 - `RETUNED_ASYNC_SHADERS state= reason= deadline_ms= path=raw_vulkan|nri_owned` (one field appended).
 - `RETUNED_BUILD st4 ... async=off|on:raw_vulkan|on:nri_owned ...`. `StartupDiagnostics.java` keeps lines by prefix and does not parse the field.
-- `RETUNED_FRAME_STATS`: all fields and their order as in 9b.4, then `raw_async_requested= raw_async_ready= raw_async_failed= raw_async_ms= raw_async_max_ms=`: pipeline jobs requested, adopted and failed in the interval, and the sum and maximum of their creation time measured on the thread that ran them (fragment jobs are not in these numbers).
+- `RETUNED_FRAME_STATS`: all fields and their order as in 9b.4, then `raw_async_requested= raw_async_ready= raw_async_failed= raw_async_ms= raw_async_max_ms=`: pipeline jobs requested, adopted and failed in the interval, and the sum and maximum of their creation time measured on the thread that ran them (fragment jobs are not in these numbers). Then, from `bdfa2e5`, `raw_async_fragments= raw_async_fragment_ms= raw_async_same_frame= raw_async_grace_ms=`: fragment programs resolved on a preparation thread (compiled or read from the shader cache; in a program task or a fragment job) and the sum of their time; short waits of 9c.1a that ended with the work done; and the render-thread time all short waits took. A warm start should show `raw_async_same_frame` close to `raw_async_requested` and `skipped_draws` low; a large `raw_async_grace_ms` with a low `raw_async_same_frame` is waiting that bought nothing.
 - `raw_vulkan_blocks` and its share of `blocked_draws`/`blocked_ms` now come from `Runtime::RawBlocks`, a counter the render thread increments when it prepares a program in place, compiles a fragment program, creates a plain Vulkan pipeline or waits for a job. It is compared across the draw's first pipeline request; the block's time is that call plus the in-place program preparation before it. Adopting a job's pipeline does not move it (st3 inferred a block from `mNativePicaVulkanPipelineCreations`, which an adoption also moves). `raw_vulkan_pipelines` still counts every plain Vulkan pipeline, adopted ones included.
 - `ineligible_blocks` / `ineligible_by_reason`: on this path also counted when such a block happened for a draw that may not be left out (`RetunedCountRawBlock`), with the reason of the early classification, so the slots keep saying which kind of draw still waits.
-- `RETUNED_RAW_ASYNC state=fragment_failed|pipeline_failed ...`: only on failure.
+- `RETUNED_RAW_ASYNC state=fragment_failed|pipeline_failed ...`: only on failure. `pipeline_failed` carries `pipeline=<record id> result=<VkResult as a number>`.
+- `deadline_blocks`: at most one a second since `bdfa2e5` (9b.1), on both paths.
 
 ### 9c.5 `RETUNED_RENDER_PATH`
 
@@ -406,17 +439,18 @@ Once, to stderr, right after `RETUNED_ASYNC_SHADERS`, on every platform:
 | `ResolveNativePicaShaderSpirv(.., Fragment, ..)` in `RetunedTakeRawFragment` | first pipeline of a program for a draw that may not be left out, when no job compiled or is compiling it | same |
 | `vkCreateShaderModule` x2 | once per program | no compile; kept on the render thread so module ownership stays single-threaded |
 | `RetunedCreateRawPipeline` synchronously | a pipeline for a draw that may not be left out; blocking acquisition; `requireVulkan`; after a job failure; vertex format unsupported | must be drawn now, or reports the error as before |
-| `Complete` of a job | a draw that may not be left out needs what a job is making; the 8 s deadline (one per frame) | never a second object for the same key |
+| `Complete` of a job | a draw that may not be left out needs what a job is making; the 8 s deadline (at most one a second) | never a second object for the same key |
+| The short wait of 9c.1a | right after a request, for a draw that may be left out | at most 2 ms a job and 4 ms a frame; lets a warm start draw at once |
 | Outline coverage pipeline at its upstream site | draws that may not be left out | as before; counted in `coverage_blocks` |
 | Everything else of section 10 (textures, pass pipelines) | | untouched |
 
-The vertex family stays off on this path (it needs pipeline libraries and owned draws); its reason is logged as before.
+The vertex family stays off on this path, and on this device in any case (it needs pipeline libraries and owned draws); its reason is logged as before. So there is no generic stand-in picture: a new object is absent until its own pipeline exists, it does not appear in a heavier generic form first.
 
 ### 9c.7 Checked / not checked (st4)
 
-Checked on a development machine: `tests/async_raw_jobs.cpp` (real threads: one job per key; a draw that may be left out followed by one that may not on the same key, with the job running and with it queued; failure once, by return value and by a thrown error; reset with jobs running, queued and finished-unadopted; cancel while queued; the deadline block completing a job; 400 jobs over two workers; the `RETUNED_RENDER_PATH` formatting), with `-Wall -Wextra -Werror`, under ASan+UBSan and under TSan; `tests/async_shaders.cpp` and `tests/frame_stats.cpp` unchanged and passing; the Python suite; double application of the scripts to TriAevum `17218b0` (no file changes on the second run that st3's scripts do not already change); the differential syntax check of 9b's file list plus `gfx_vulkan_pica_pipelines.cpp`, `gfx_vulkan_resources.cpp` and `gfx_vulkan_pica.cpp` against the st3 tree, with and without `-D__ANDROID__`.
+Checked on a development machine, for both commits: `tests/async_raw_jobs.cpp` (real threads: one job per key; a draw that may be left out followed by one that may not on the same key, with the job running and with it queued; failure once, by return value and by a thrown error, with the result handed over; reset with jobs running, queued and finished-unadopted; cancel while queued; the deadline block completing a job; 400 jobs over two workers; the short wait's per-job and per-frame limits; the `RETUNED_RENDER_PATH` formatting), with `-Wall -Wextra -Werror`, under ASan+UBSan and under TSan; `tests/async_shaders.cpp` (now with the one-a-second rule) and `tests/frame_stats.cpp`; the Python suite (295 tests; the 3 known environment failures of section 11 and no other); double application of the scripts to TriAevum `17218b0` (no file changes on the second run that st3's scripts do not already change); the differential syntax check of 9b's file list plus `gfx_vulkan_pica_pipelines.cpp`, `gfx_vulkan_resources.cpp` and `gfx_vulkan_pica.cpp` against the st3 tree, with and without `-D__ANDROID__`. Two separate reviews of the change found no blocker.
 
-Not checked: a compile and link of the engine; anything on a GPU; that `vkCreateGraphicsPipelines` from two threads with one cache behaves on TurnipZ (the specification allows it); the picture (pop-in) and the frame times; the time `vkCreateShaderModule` takes on that driver; `Reset` under a real settings change.
+Not checked: anything on a GPU or device; that `vkCreateGraphicsPipelines` from two threads with one cache behaves on TurnipZ (the specification allows it); the picture (pop-in) and the frame times; whether 2 ms and 4 ms are the right limits; the time `vkCreateShaderModule` takes on that driver; `Reset` under a real settings change. CI compiled and linked the engine with these edits (Android NDK, host run 52639911546); desktop, Apple and Switch were not built.
 
 ## 10. Remaining hitches after B2 (report section B2.4)
 
@@ -434,7 +468,13 @@ Upstream's own desktop result for this design: `completed_draws=0`, about 51,000
 
 ## 11. Verified / not verified
 
-**Observed on a device:** one st1 run (Snapdragon 865, TurnipZ), no log: no improvement. That is the only device evidence for any build.
+**Observed on a device:** two runs, both negative.
+- st1, Snapdragon 865 handheld, TurnipZ, no log: no improvement.
+- st3, 2026-12-29, Retroid Pocket Flip 2, TurnipZ v0.5.0, with a log (on Andrew's PC, not read here; as he reported it): stalls remained, async mode off with `reason=no_owned_draws`, vertex family off, no pipeline libraries. So nothing st3 added to remove the waits was active in that run; the run tested its instruments, not its mechanisms.
+
+**st4 verified** (dev machine, no GPU, no game files; details in 9c.7): unit tests including the job tests on real threads under address, undefined-behaviour and thread sanitizers; clean and repeatable application of the scripts to the pinned engine; the differential syntax check; the 295-test Python suite with only the 3 known environment failures; two separate reviews without a blocker; CI build and signing.
+
+**st4 NOT verified:** anything on a device; concurrent pipeline creation on TurnipZ; how much pop-in there is; frame times; why NRI is missing on that device.
 
 **st3 verified** (dev machine and CI, no GPU, no game files):
 - CI host run 52616903981 compiled and linked the engine with NDK r29 and passed the unit tests; app run 52619728737 packaged it; sign run 52620203455 signed it.
@@ -444,7 +484,7 @@ Upstream's own desktop result for this design: `completed_draws=0`, about 51,000
 - The patched `NativePreparationScreen` passes upstream's own test and an added check of the skipped-draws rule and the 30 s cap.
 - `StartupDiagnostics.java` (st3 version) compiled against hand-written Android stubs; its stream handling ran in a desktop Java harness.
 
-**st3 NOT verified:** anything on a GPU or device; async mode's picture; the audio change on a device; priorities, fast cores, `-mtune`, -O2; the settings panel on a screen; the log export on any Android version.
+**st3 NOT verified:** async mode and the vertex family on a GPU (in the one device run both were off); async mode's picture; the audio change on a device; priorities, fast cores, `-mtune`, -O2; the settings panel on a screen; the log export on any Android version.
 
 Verified for st1 and st2 (static, on a dev machine, no GPU, no game files):
 - Patch 1: `git apply --check` on a clean `508dc8e` checkout. Modified `apply_common_port.apply()` ran twice on a copy of TriAevum `17218b0` (anchors unique, idempotent); background hook exercised with the lifecycle script's `WaitForIdle` text inserted after the checkpoint patch. New C++ passes `g++ -std=c++20 -fsyntax-only` against stand-in declarations copied from the pinned headers.
@@ -457,22 +497,47 @@ Verified for st1 and st2 (static, on a dev machine, no GPU, no game files):
 **NOT verified:**
 - A desktop build of the real renderer. (The Android build was done by CI after the static checks above.)
 - shaderc compile of the generated sources (no shaderc in the test environment).
-- Any run with a GPU. On a device: only the one st1 run without a log (above); st2 was never installed.
+- Any run with a GPU. On a device: only the st1 and st3 runs above; st2 was never installed.
 - Use of the real SHBIN files. That generated sources match what draws request rests on upstream's builder doing the same steps (`build_vertex_artifacts.cpp:86-155`), not on a run.
-- Whether Turnip exposes `VK_EXT_graphics_pipeline_library` (`pica_vulkan_device_profile.h:57-69`) and lands in `hybrid`; whether the hybrid path has ever run on Android (upstream's Android qualification, 2026-09-10, predates hybrid, 2026-10-02, so no evidence was found).
+- Whether the hybrid path has ever run on Android (upstream's Android qualification, 2026-09-10, predates hybrid, 2026-10-02, so no evidence was found). On the tested device it cannot: TurnipZ v0.5.0 was reported without pipeline libraries (`pica_vulkan_device_profile.h:57-69` is the test), so the mode is `complete`. Other Turnip builds are untested.
 - First-launch preparation time and memory on a phone (the 2 to 10 minute figure is a guess).
 - Whether the 2-thread cap is enough to avoid out-of-memory kills.
 - Whether the Android activity's `Shutdown()` is reached on exit (finding 2's consequence).
 - The log export on any Android version: that the file appears, that pruning works, that the 1.5 s delay is long enough.
 - That `native-stderr.log` is redirected at run time as the pinned source says (`TriAevum: ports/android/runtime/android_host.cpp`; package id from `ReTuned: tools/native/prepare_android_app.py:150-151`).
-- NRI source at `4b485316` was not read.
+- NRI source at `4b485316` was not read for st1 to st3. For st4 its device creation and adapter lookup were read (9c.0); the rest was not.
 - Newer TriAevum commits beyond `672d13f` were not checked for an upstream fix (e.g. the planned "preparation journal").
 
 ## 12. Device test plan
 
-### 12.0 st3: one conclusive session
+### 12.0 st4: the next session (do this one)
 
-Needs an st3 APK (section 13). Paths under `Android/data/io.github.otpr26.ocarinaretuned/files/`.
+Needs the st4 APK ([RESUME.md](RESUME.md)). Switches are under Settings > Graphics > Test options and apply after a restart.
+
+1. Install the st4 APK over st3 (same certificate; no uninstall).
+2. Turn on "Clear shader caches at next start". Close the app and start it again.
+3. Play 5 minutes through areas and fights. Note freezes, objects appearing late or missing, and the sound.
+4. Press Home, wait a few seconds. Take the newest file in `Download/ReTuned`.
+5. Comparison: turn off "Show objects as soon as their shaders are ready", turn "Clear shader caches at next start" on again, restart, play the same route, Home, take the file.
+6. Turn the first switch back on, do not clear, start once more: areas already seen should not show late objects.
+
+| In KEY LINES | Expected with st4 on this device | If not |
+|---|---|---|
+| `RETUNED_BUILD st4 ... async=on:raw_vulkan` | present | no `st4`: wrong build. `async=on:nri_owned`: NRI came up this time, st3's path is in use |
+| `RETUNED_ASYNC_SHADERS state=on ... path=raw_vulkan` | present | `state=off`: read `reason` (`switch` in run 5 is intended) |
+| `RETUNED_RENDER_PATH` | says why NRI is missing: `api`, `sync2=e/f/n`, `dynamic_rendering=e/f/n`, `gpl=s/r/n`, `nri_reason`, `bridge_reason` (9c.5) | This line decides the next step (section 14, first item) |
+| `RETUNED_FRAME_STATS` `over100`, `over250` | low in runs 2 to 4, clearly lower than in run 5 | same as run 5: async mode changes nothing here |
+| `blocked_ms`, `raw_vulkan_blocks` | low with async on | high: read `ineligible_by_reason`, it says which kind of draw still waits (slots in 9b.1) |
+| `skipped_draws`, `raw_async_ready` | above 0 | 0 with async on: nothing was eligible, or nothing was new |
+| `deadline_blocks` | 0 | above 0: compiles took longer than 8 s; read `raw_async_max_ms`, `raw_async_fragment_ms` |
+| `raw_async_failed`, `RETUNED_RAW_ASYNC` lines | 0, none | report the `result=` or `error=` text |
+| Run 6: `raw_async_same_frame` | close to `raw_async_requested`, `skipped_draws` low | caches are not being kept, or the short wait is too short (9c.1a) |
+
+Record: the TurnipZ version, the `RETUNED_BUILD` and `RETUNED_RENDER_PATH` lines, the worst `RETUNED_FRAME_STATS` line of each run, the `RETUNED_AUDIO` lines, and what was seen.
+
+### 12.1 st3: one conclusive session (done once, kept for reference)
+
+This is the plan the 2026-12-29 run followed; its result is in 9c.0. On that device the rows about the family and about async being on did not apply. Paths under `Android/data/io.github.otpr26.ocarinaretuned/files/`.
 
 1. Install over st1/st2 (same certificate). Start. Read the start-menu line: "Preparing shaders: n / m", "Shaders ready", or "Shader preparation is off: <reason>". Time it.
 2. Play a fixed route for about 5 minutes through areas new to this install. Note freezes, pop-in, crackle.
@@ -482,7 +547,8 @@ Needs an st3 APK (section 13). Paths under `Android/data/io.github.otpr26.ocarin
 | KEY LINES show | Meaning |
 |---|---|
 | no `RETUNED_BUILD st3` | Not an st3 log |
-| `TRIAEVUM_NRI_GPL_CAPABILITY supported=0`, or `TRIAEVUM_SHADER_PREPARATION mode=complete ... libraries=0`, `RETUNED_VERTEX_FAMILY state=off reason=no_pipeline_libraries\|mode` | TurnipZ gives the family nothing to link (explanation 3 for st1). Only async mode can help on this driver |
+| `TRIAEVUM_NRI_GPL_CAPABILITY supported=0`, or `TRIAEVUM_SHADER_PREPARATION mode=complete ... libraries=0`, `RETUNED_VERTEX_FAMILY state=off reason=no_pipeline_libraries\|mode` | TurnipZ gives the family nothing to link (explanation 3 for st1). Only async mode can help on this driver, and st3's needs owned draws as well (st4's does not). This is what the st3 run showed |
+| `RETUNED_ASYNC_SHADERS state=off reason=no_owned_draws` | st3 only: the NRI layer or its owned draws did not come up, every pipeline is plain Vulkan on the render thread (9c.0). Also seen in the st3 run. Needs st4 |
 | `state=off reason=attempts` | Explanation 2. Flip the switch to reset, watch the next preparation |
 | `state=preparing` without `state=prepared` before play, `uber_draws=0` early then rising | Explanation 1: preparation was still running when play began |
 | `state=prepared failures=0`, `uber_draws` > 0, `blocked_draws` near 0 | The family works |
@@ -499,7 +565,7 @@ Needs an st3 APK (section 13). Paths under `Android/data/io.github.otpr26.ocarin
 
 Record: TurnipZ version, preparation time, the `RETUNED_BUILD` line, the worst `RETUNED_FRAME_STATS` line of each run, the `RETUNED_AUDIO` lines, and what was seen.
 
-### 12.1 The original st1/st2 plan (kept for reference)
+### 12.2 The original st1/st2 plan (kept for reference)
 
 In st3, use the test options in place of deleting files by hand; the attempts file is `retuned_vertex_family_v2.attempts` and the limit 5, not 3.
 
@@ -578,15 +644,24 @@ The app workflow produces artifact `Ocarina-ReTuned-Native-Android-APK-<sha>`; s
 
 APK SHA-256 `69577d68286b0e299927ebc218f35b66e52dde53a79d03b36059ff8a0da1afc2`. Version name and code are unchanged (1.0.0 / 32).
 
-**st3 build (full; not started).** st3 changes engine patch scripts (`tools/native/apply_*.py`, the headers they install, `tools/frontend/`), the host workflow's compiler flags and `rom_preparation.py`, none of which is on the whitelist, so the shortcut cannot be used and every stage must be fresh **at one and the same commit**:
+**st3 build (full; done 2026-12-29, runs in section 0).** st3 changes engine patch scripts (`tools/native/apply_*.py`, the headers they install, `tools/frontend/`), the host workflow's compiler flags and `rom_preparation.py`, none of which is on the whitelist, so the shortcut cannot be used and every stage must be fresh **at one and the same commit**:
 
-1. Push the st3 commits to a branch of the fork. Do not push again until all four runs are done (the provenance check compares the host, guest and candidate revisions).
+1. Push the commits to a branch of the fork. Do not push again until all four runs are done (the provenance check compares the host, guest and candidate revisions).
 2. `android-native-host.yml` on that branch (about 15 min for st3).
 3. `remaining-hosts.yml` with `platform=game-patch` on that branch (about 15 min). 2 and 3 can run in parallel.
 4. `android-native-app.yml` on that branch with `host_run=<2's id> host_revision=<the commit> guest_run=<3's id>`.
 5. `sign-apk.yml` on `main` with `app_run=<4's id>`; then `gh run download <5's id> -R andrewjose/Ocarina-ReTuned -n Ocarina-ReTuned-stutterfix-signed`.
 
-This will also be the first real compile of the st3 engine edits; a compile error there is possible and would show in step 2. Docs may be in the commit, since nothing is reused.
+For st3 this was also the first real compile of its engine edits. Docs may be in the commit, since nothing is reused.
+
+**st4 build (full, same four stages).** Branch `stutter-st4`, build commit `bdfa2e54dc861fda1851087b3321b912564d6888`. It changes `tools/native/apply_*.py` and the headers they install, so the shortcut cannot be used either. Done on 2026-12-29; run ids and the APK hash are recorded in [RESUME.md](RESUME.md). With `gh` on the PC clone (after `git fetch origin`):
+```
+gh workflow run android-native-host.yml -R andrewjose/Ocarina-ReTuned --ref stutter-st4
+gh workflow run remaining-hosts.yml -R andrewjose/Ocarina-ReTuned --ref stutter-st4 -f platform=game-patch
+gh workflow run android-native-app.yml -R andrewjose/Ocarina-ReTuned --ref stutter-st4 -f host_run=<host id> -f host_revision=bdfa2e54dc861fda1851087b3321b912564d6888 -f guest_run=<game-patch id>
+gh workflow run sign-apk.yml -R andrewjose/Ocarina-ReTuned --ref main -f app_run=<app id>
+gh run download <sign id> -R andrewjose/Ocarina-ReTuned -n Ocarina-ReTuned-stutterfix-signed
+```
 
 **Do not dispatch the shortcut from a commit that contains `docs/`.** `docs/*` is not in the whitelist, so the provenance step would fail. For a next build that only touches whitelisted files, branch from `1cb7eda` and add docs after the build; otherwise run the full host and game-patch builds.
 
@@ -596,16 +671,24 @@ cd "/mnt/e/Projects/Ocarina ReTuned Stutter Study/builds" && gh run download 525
 ```
 Check runs: `gh api "repos/andrewjose/ocarina-retuned/actions/runs?branch=stutter-patches"`.
 
-Install note: the signature differs from the official app, so the official app must be uninstalled first, which loses its app data; back up `saves/` first. st2 over st1 needs no uninstall (same certificate).
+Install note: the signature differs from the official app, so the official app must be uninstalled first, which loses its app data; back up `saves/` first. The test builds install over each other without an uninstall (same certificate), st4 over st3 included.
 
 ## 14. Known issues and risks
 
-- The only hardware result so far is negative: st1 did not help in its one run, cause unknown (9b.0). st3's benefit is a hypothesis until the log lines in section 12.0 are read.
-- st3 compiles and links with the NDK in CI. That says nothing about how it behaves on a device.
-- Async mode: pop-in by design; a draw class wrongly treated as skippable would show as a missing or flickering object, and the switch turns it off. After the 8 s deadline a draw waits for a nice-8 thread.
+- Both hardware results so far are negative: st1 did not help in its one run, cause unknown (9b.0); st3 changed nothing in its one run because neither of its mechanisms turned on (9c.0). st4's benefit is a hypothesis until the lines of section 12.0 are read.
+- After the st4 log: if `RETUNED_RENDER_PATH` shows `sync2` missing as a KHR extension while `api` is 1.3, look at accepting core 1.3 in place of the extension names, which could bring NRI, and with it st3's path, back. If the remaining freezes are `ineligible_by_reason` blocks, prewarm those draw classes (the engine has a prewarm, off unless `OOT3D_PICA_PIPELINE_PREWARM=1`). If pop-in is too visible, raise the short wait or order the jobs.
+- Why NRI and the pipeline libraries are missing on TurnipZ v0.5.0 is unknown: one cause or two (9c.0).
+- st4, plain Vulkan path: draws that may never be left out (UI, shadows, stencil writes, depth-only, off-screen targets, guest-memory replays) still compile on the render thread, so short freezes there remain possible. The vertex family is off on this device, so there is no generic stand-in: objects pop in.
+- st4: pipelines are now created on two preparation threads while the render thread may create others, all with one `VkPipelineCache`. The specification allows it; TurnipZ has not been seen doing it.
+- st4: the short wait can cost up to 4 ms in a frame with new materials. After a scene change with dozens of them some still arrive 1 to 3 frames late even with warm caches.
+- st4: leaving the app drops queued compiles; they are redone in the next session.
+- Inherited from st3 and first exercised by st4: a left-out object can still cast its directional shadow (only when NRI is there), and is missing from a same-frame capture such as the pause background (9b.1).
+- NRI's adapter lookup opens the stock `libvulkan.so` regardless of the selected driver (9c.0). Latent, not fixed.
+- st3 compiles and links with the NDK in CI. Whether st4 does is what its build will show. Neither says anything about how it behaves on a device.
+- Async mode: pop-in by design; a draw class wrongly treated as skippable would show as a missing or flickering object, and the switch turns it off. After the 8 s deadline a draw waits for a nice-8 thread (st4: at most one such wait a second).
 - st3 checkpoint timing can lose up to 5 minutes of new pipelines on a hard kill (was 30 s).
 - Fast cores and -O2 are opt-in and unmeasured; a failed -O2 rebuild leaves the game unable to start until setup succeeds.
-- Hybrid mode may never have run on Android upstream.
+- Hybrid mode may never have run on Android upstream, and does not on the tested device (no pipeline libraries).
 - Preparation time and memory on a phone unknown; may be killed (mitigated by the auto-disable after 5 runs cut short, 3 in st1, and the `.off` switch).
 - Patch 1: up to 30 s of new pipelines lost on a foreground hard kill; stray `*.tmp` possible; backgrounding write on the SDL event thread.
 - Patch 2 and 3 do not apply without their predecessors; the reverse apply order of patch 1 vs the lifecycle script was not run.
