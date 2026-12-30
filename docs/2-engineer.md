@@ -177,6 +177,16 @@ The missing libraries do **not** cause this. With NRI but without libraries, st3
 
 **Found on the way, not fixed.** NRI looks up the graphics adapter through the system's stock Vulkan library, not the driver the app selected. As far as traced this does not stop NRI from starting.
 
+## st5: the per-frame background replay may be skipped too
+
+**What the st4 log showed.** On the Snapdragon 865 / TurnipZ device the plain Vulkan route was active, but all 170 blocking draws were classed as `NativeMemory` and nothing was skipped. That class covers two different jobs of the engine: replaying every finished guest frame into a background copy that no guest code reads (`NativeFrame`), and drawing what a guest copy to RAM is about to read (`DependencyFlush`). Only the second must be complete. It is like treating a read-through cache fill and a write-ahead flush as the same kind of blocking I/O.
+
+**What st5 does.** The scheduler marks a published draw sequence as a canonical replay only for `NativeFrame`. The renderer remembers that flag next to the sequence, and the skip policy no longer treats those draws as "guest memory". They then go through the same rules as presented draws: a top-screen world draw may be left out until its pipeline is ready; UI, off-screen, stencil, shadow and depth-only draws still wait, now under their real reason. `DependencyFlush` keeps waiting.
+
+**Risks.** Objects can pop in late in the replay too. A guest copy or a savestate taken in a frame where an object was left out keeps the picture without it (pause background, flashback image). The existing switch turns all of it off. Not tested on a device. How many of the 170 become skippable is unknown.
+
+Also: the build label is `st5`.
+
 ## Log export (added in st2, reworked in st3)
 
 **Problem.** The whole test depends on reading a few log lines, and the obvious ways to get them fail on a phone:

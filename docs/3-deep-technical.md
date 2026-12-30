@@ -452,6 +452,23 @@ Checked on a development machine, for both commits: `tests/async_raw_jobs.cpp` (
 
 Not checked: anything on a GPU or device; that `vkCreateGraphicsPipelines` from two threads with one cache behaves on TurnipZ (the specification allows it); the picture (pop-in) and the frame times; whether 2 ms and 4 ms are the right limits; the time `vkCreateShaderModule` takes on that driver; `Reset` under a real settings change. CI compiled and linked the engine with these edits (Android NDK, host run 52639911546); desktop, Apple and Switch were not built.
 
+## 9d. st5: canonical replay is not a guest read-back
+
+**Cause.** `PicaCompositionPurpose::NativeMemory` is set per published sequence by `oot3d_native_pica_presentation_scheduler.cpp` (`presentation = kind != DependencyFlush && kind != NativeFrame`). `NativeFrame` is the per-frame canonical replay into namespace 1 (`present=false`) and writes no guest memory; `DependencyFlush` precedes a guest raw `TextureCopy` and does. The renderer's `nativeMemoryOnly` (`Purpose() == NativeMemory`) also selects the canonical shader variant, so it is left alone. `Classify` tests `NativeMemoryOnly` before every other reason, so on this path every replay draw was `NativeMemory` and st4's skip never ran.
+
+**Edits** (all in `apply_async_shaders.py`, each anchor once, safe to apply twice; the full-tree hash is unchanged by a second application):
+- `include/fast/renderer3ds/pica_composition.h`: `bool RetunedCanonicalReplay = false;` after `Purpose` in `PicaCompositionSequenceView`.
+- `oot3d_native_pica_presentation_scheduler.cpp`: `.RetunedCanonicalReplay = kind == Oot3dPicaPresentationExecutionKind::NativeFrame,` after `.Purpose` in the initializer (member order).
+- `gfx_vulkan_pica_draw.cpp`, `PublishPicaCompositionSequence`: `mRetunedAsync.CanonicalReplay = sequence.RetunedCanonicalReplay;` right after `mNativePicaCompositionSchedule = std::move(compiled);`.
+- `async_shaders.h`: `Runtime::CanonicalReplay`, and `WaitsForGuestMemory(nativeMemoryOnly, canonicalReplay) = nativeMemoryOnly && !canonicalReplay`. `RetunedDrawFacts` (used by both `RetunedSkipPendingDraw` and `RetunedRawDrawReason`) sets `facts.NativeMemoryOnly` through it.
+- `kBuildLabel` is `st5`; `RETUNED_RENDER_PATH` is unchanged.
+
+**Staleness.** The flag is written on every successful publish together with the schedule (the sequence default is false, so a presented or flush sequence clears it), and nothing throws between the schedule assignment and the flag. A failed publish throws before the assignment and leaves both unchanged. `mNativePicaCompositionSchedule.Reset()` (`gfx_vulkan_pica_state.cpp`) sets the purpose back to `Presentation`, so a flag left true would be masked by `nativeMemoryOnly == false`; it is not reset there.
+
+**Expected log change.** `skipped_draws > 0`; `ineligible_by_reason` slot `NativeMemory` only from flushes; lower `blocked_ms`. Unknown: how many of the 170 are world draws on the top-screen target.
+
+**Checked** (development machine): `tests/async_shaders.cpp` (canonical + world = Eligible, canonical + UI = Layer, canonical + off-screen = OffscreenTarget, flush = NativeMemory, presentation unchanged), `-Wall -Wextra -Werror` with g++ and clang++, ASan+UBSan with g++; `async_raw_jobs.cpp` under ASan+UBSan and TSan (g++); `frame_stats.cpp`; the Python suite (5 failures/errors, identical without the change); double application of `apply_common_port` to TriAevum `17218b0`; `-fsyntax-only` of the patched scheduler translation unit; the new header member with the scheduler's designated-initializer style. **Not checked:** the Vulkan renderer files (no Vulkan headers on that machine; CI compiles them), any device behaviour, the picture, savestate and raw-copy captures.
+
 ## 10. Remaining hitches after B2 (report section B2.4)
 
 Upstream's own desktop result for this design: `completed_draws=0`, about 51,000 draws on always-available programs, worst frame 4,905 ms down to 136 ms, about 2 s left on first entry to a large area from other causes (`TRIAEVUM_STUTTERING_RESOLUTION_STRATEGY.md:1687-1692`).
