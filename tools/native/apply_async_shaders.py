@@ -352,3 +352,23 @@ def apply(root):
          '        retunedPath.LibrariesRequested = libraryPolicy.Requested;\n'
          '        retunedPath.LibrariesEnabled = libraryPolicy.Enabled;\n'
          '    }\n')
+
+    # ---- st5: a canonical replay of a guest frame may leave draws out like a presented one. ----
+    # Only the NativeFrame execution (the per-frame background replay, which writes no guest memory)
+    # sets the flag; a DependencyFlush (draws before a guest raw TextureCopy) keeps blocking.
+    edit('include/fast/renderer3ds/pica_composition.h',
+         '    PicaCompositionPurpose Purpose = PicaCompositionPurpose::Presentation;\n',
+         '    PicaCompositionPurpose Purpose = PicaCompositionPurpose::Presentation;\n'
+         '    // ReTuned: a NativeMemory sequence that no guest read-back waits for (a NativeFrame replay).\n'
+         '    bool RetunedCanonicalReplay = false;\n')
+    edit(host + 'oot3d_native_pica_presentation_scheduler.cpp',
+         '                        : Oot3d::Renderer::PicaCompositionPurpose::NativeMemory,\n',
+         '                        : Oot3d::Renderer::PicaCompositionPurpose::NativeMemory,\n'
+         '                .RetunedCanonicalReplay =\n'
+         '                    kind == Oot3dPicaPresentationExecutionKind::NativeFrame,\n')
+    # Set with the schedule, on every successful publish (a sequence that does not say so is false),
+    # so it can never describe a sequence other than the one being drawn.
+    edit(draw,
+         '        mNativePicaCompositionSchedule = std::move(compiled);\n',
+         '        mNativePicaCompositionSchedule = std::move(compiled);\n'
+         '        mRetunedAsync.CanonicalReplay = sequence.RetunedCanonicalReplay;\n')

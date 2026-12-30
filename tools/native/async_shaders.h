@@ -62,6 +62,14 @@ struct DrawFacts {
     bool MainSceneTarget = false;       // the top screen's own framebuffer, redrawn every frame
 };
 
+// Whether a draw of a NativeMemory sequence keeps the "guest memory" wait. The
+// canonical replay of a guest frame (NativeFrame) writes nothing the guest
+// reads, so its draws are judged like presented ones; the draws before a raw
+// guest copy (DependencyFlush) write guest memory and must stay complete.
+constexpr bool WaitsForGuestMemory(bool nativeMemoryOnly, bool canonicalReplay) noexcept {
+    return nativeMemoryOnly && !canonicalReplay;
+}
+
 enum class Reason : uint8_t {
     Eligible,
     NotPending,       // nothing in the background would ever make it ready
@@ -255,6 +263,9 @@ struct Runtime {
     RenderPathInfo RenderPath;
     PendingTracker Pending;
     Counters Stats;
+    // The published composition sequence is a NativeFrame replay (see WaitsForGuestMemory).
+    // Render thread only; set with every published sequence.
+    bool CanonicalReplay = false;
     // Draws left out since the renderer started: written on the render
     // thread, read by the host (is the picture it is about to show whole?).
     std::atomic<uint64_t> SkippedTotal{0};

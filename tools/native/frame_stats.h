@@ -94,7 +94,7 @@ struct ShaderWaits {
 };
 
 // The fixed settings of this test build, for the one RETUNED_BUILD line.
-inline constexpr char kBuildLabel[] = "st4";
+inline constexpr char kBuildLabel[] = "st5";
 
 // Reports the audio output's underrun counter at most every ten seconds, and
 // only when it moved.

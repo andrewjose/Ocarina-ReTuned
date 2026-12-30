@@ -60,3 +60,20 @@ class AsyncShadersTests(unittest.TestCase):
         self.assertIn('deadline_ms=%lld path=%s', renderer)
         self.assertIn('RETUNED_RENDER_PATH path=%s api=%u.%u.%u driver_id=%u',
                       (ROOT / 'tools/native/async_shaders.h').read_text())
+
+    def test_canonical_replay_flag_is_staged_for_native_frame_only(self):
+        patch = (ROOT / 'tools/native/apply_async_shaders.py').read_text()
+        renderer = (ROOT / 'tools/native/async_shaders.inc').read_text()
+        header = (ROOT / 'tools/native/async_shaders.h').read_text()
+        self.assertEqual(patch.count('RetunedCanonicalReplay'), 3)
+        self.assertIn("kind == Oot3dPicaPresentationExecutionKind::NativeFrame,", patch)
+        # Never the dependency flush, and the flag follows the schedule it describes.
+        self.assertNotIn("kind == Oot3dPicaPresentationExecutionKind::DependencyFlush,", patch)
+        self.assertIn('mRetunedAsync.CanonicalReplay = sequence.RetunedCanonicalReplay;', patch)
+        self.assertLess(patch.index('mNativePicaCompositionSchedule = std::move(compiled);'),
+                        patch.index('mRetunedAsync.CanonicalReplay = sequence.RetunedCanonicalReplay;'))
+        self.assertIn('bool CanonicalReplay = false;', header)
+        self.assertIn('WaitsForGuestMemory(nativeMemoryOnly, mRetunedAsync.CanonicalReplay)', renderer)
+        # The renderer's own nativeMemoryOnly (it picks the canonical variant) is not touched.
+        self.assertNotIn('nativeMemoryOnly = ', patch)
+

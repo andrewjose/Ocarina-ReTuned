@@ -50,6 +50,31 @@ int main() {
     assert(with([](DrawFacts& d) { d.NativeProjectedShadow = true; }) == Reason::ProjectedShadow);
     assert(with([](DrawFacts& d) { d.MainSceneTarget = false; }) == Reason::OffscreenTarget);
 
+    // st5: a NativeFrame replay is judged like a presented draw; a DependencyFlush keeps waiting.
+    {
+        static_assert(!WaitsForGuestMemory(false, false));  // presented sequence
+        static_assert(!WaitsForGuestMemory(false, true));   // flag without the purpose changes nothing
+        static_assert(WaitsForGuestMemory(true, false));    // DependencyFlush
+        static_assert(!WaitsForGuestMemory(true, true));    // NativeFrame
+        const auto classify = [](bool nativeMemoryOnly, bool canonicalReplay, auto change) {
+            auto draw = Eligible();
+            change(draw);
+            draw.NativeMemoryOnly = WaitsForGuestMemory(nativeMemoryOnly, canonicalReplay);
+            return Classify(draw);
+        };
+        const auto world = [](DrawFacts&) {};
+        const auto ui = [](DrawFacts& d) { d.Layer = 4; };
+        const auto offscreen = [](DrawFacts& d) { d.MainSceneTarget = false; };
+        assert(classify(true, true, world) == Reason::Eligible);        // canonical replay, world draw
+        assert(classify(true, true, ui) == Reason::Layer);              // canonical replay, UI keeps blocking
+        assert(classify(true, true, offscreen) == Reason::OffscreenTarget);
+        assert(classify(true, false, world) == Reason::NativeMemory);   // DependencyFlush
+        assert(classify(true, false, ui) == Reason::NativeMemory);
+        assert(classify(false, false, world) == Reason::Eligible);      // presentation, as in st4
+        // The flag is a plain default-off member of the runtime.
+        assert(!Runtime{}.CanonicalReplay);
+    }
+
     const auto t0 = Clock::time_point{} + std::chrono::hours(1);
     const auto at = [&](long long ms) { return t0 + milliseconds(ms); };
     {

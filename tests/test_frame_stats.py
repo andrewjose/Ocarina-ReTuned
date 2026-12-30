@@ -46,7 +46,7 @@ class FrameStatsTests(unittest.TestCase):
     def test_the_build_line_reports_the_numbers_the_patches_use(self):
         line = (ROOT / 'tools/native/frame_stats.inc').read_text()
         self.assertIn('"RETUNED_BUILD %s worker_nice=%d checkpoint_s=%lld async=%s family=%s threads=%s', line)
-        self.assertIn('kBuildLabel[] = "st4"', (ROOT / 'tools/native/frame_stats.h').read_text())
+        self.assertIn('kBuildLabel[] = "st5"', (ROOT / 'tools/native/frame_stats.h').read_text())
         self.assertIn('"on:raw_vulkan" : "on:nri_owned"', line)
         schedule = (ROOT / 'tools/native/pipeline_cache_schedule.h').read_text()
         nice = [l.split('=')[1].strip(' ;') for l in schedule.splitlines() if 'kBackgroundWorkerNice =' in l]

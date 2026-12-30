@@ -56,7 +56,8 @@ void GfxRenderingAPIVulkan::ConfigureRetunedAsyncShaders(const std::filesystem::
 Retuned::AsyncShaders::DrawFacts GfxRenderingAPIVulkan::RetunedDrawFacts(
     const GfxNativePicaDrawView& draw, bool nativeMemoryOnly) const {
     Retuned::AsyncShaders::DrawFacts facts;
-    facts.NativeMemoryOnly = nativeMemoryOnly;
+    facts.NativeMemoryOnly =
+        Retuned::AsyncShaders::WaitsForGuestMemory(nativeMemoryOnly, mRetunedAsync.CanonicalReplay);
     facts.FragmentOperationMode = static_cast<uint8_t>(draw.FragmentOperationMode);
     facts.SceneDraw = draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Scene;
     facts.Layer = static_cast<uint8_t>(draw.Composition.Layer);
